@@ -1,3 +1,5 @@
+import { notify } from "./modules/notifications/bus";
+import { updateCheck } from "./lib/tauri";
 import { useEffect } from "react";
 import Sidebar from "./components/Sidebar";
 import TitleBar from "./components/TitleBar";
@@ -30,6 +32,10 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     const unlisten = [listenRustNotifications(), listenWebStates(), ...listenServices()];
+    if (!import.meta.env.DEV)
+      setTimeout(() => {
+        updateCheck().then((u) => u && notify({ module: "settings", title: `Ruche ${u.version} est disponible`, body: "Paramètres > Système pour l'installer.", action: { module: "settings" } }), () => {});
+      }, 15_000);
     return () => {
       window.removeEventListener("keydown", onKey);
       unlisten.forEach((u) => u.then((f) => f()));

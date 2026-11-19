@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { Check, Search, Upload, X } from "lucide-react";
 import { ACCENTS, FONTS, FONT_SIZES, THEMES, type Theme } from "../../lib/appearance";
 import { deleteUserFile, saveUserFile, type UserFileKind } from "../../lib/files";
@@ -7,7 +8,7 @@ import { AppLogo, Avatar } from "../../components/Identity";
 import { modules } from "../registry";
 import { configure } from "../services/services";
 import { AddServiceCard, NodeCard, ServiceCard } from "../services/ServiceCards";
-import { configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, type SystemSettings } from "../../lib/tauri";
+import { configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, updateCheck, updateInstall, type SystemSettings } from "../../lib/tauri";
 import { defaults, flushStore, type Data } from "../../lib/store";
 import { ago } from "../projects/projects";
 import { LockSection, TrashSection } from "./PrivacySections";
@@ -46,6 +47,7 @@ function SystemSection() {
       <Row label="Vérifier avant de fermer" hint="En quittant, Ruche signale les projets avec des fichiers modifiés ou des commits pas encore poussés.">
         <Switch on={closeCheck} label="Vérifier avant de fermer" onToggle={() => setState({ closeCheck: !closeCheck })} />
       </Row>
+      <UpdateRow />
       <Row label="Raccourci global" hint="Ouvre Ruche et la recherche, même quand Ruche est en arrière-plan.">
         <select className={select} value={sys.shortcut} onChange={(e) => change({ shortcut: e.target.value })}>
           {SHORTCUTS.map(([v, label]) => (
@@ -56,6 +58,46 @@ function SystemSection() {
         </select>
       </Row>
     </Section>
+  );
+}
+
+/** Mise à jour depuis les releases GitHub : l'installeur est signé, Ruche redémarre après l'installation. */
+function UpdateRow() {
+  const [version, setVersion] = useState("");
+  const [state, setStep] = useState<"idle" | "checking" | "latest" | "installing" | { version: string }>("idle");
+  useEffect(() => {
+    getVersion().then(setVersion, () => {});
+  }, []);
+  const check = () => {
+    setStep("checking");
+    updateCheck().then(
+      (u) => setStep(u ? { version: u.version } : "latest"),
+      (e) => {
+        setStep("idle");
+        toast(`Vérification impossible : ${e}`);
+      },
+    );
+  };
+  const install = () => {
+    setStep("installing");
+    updateInstall().catch((e) => {
+      setStep("idle");
+      toast(`Mise à jour impossible : ${e}`);
+    });
+  };
+  const btn = "h-[34px] px-3.5 rounded-[8px] font-semibold border border-border bg-surface hover:bg-surface-2 disabled:opacity-60";
+  return (
+    <Row label="Mises à jour" hint={`Version ${version}. ${state === "latest" ? "Ruche est à jour." : "Les nouvelles versions viennent des releases GitHub."}`}>
+      {typeof state === "object" ? (
+        <button className="h-[34px] px-3.5 rounded-[8px] font-semibold bg-accent text-white" onClick={install}>
+          Installer la {state.version} et redémarrer
+        </button>
+      ) : (
+        <button className={btn} disabled={state === "checking" || state === "installing"} onClick={check}>
+          {state === "checking" ? "Vérification…" : state === "installing" ? "Installation…" : "Rechercher une mise à jour"}
+        </button>
+      )}
+    </Row>
   );
 }
 

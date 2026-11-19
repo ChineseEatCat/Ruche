@@ -1,3 +1,4 @@
+mod updater;
 mod agenda;
 mod apps;
 mod backup;
@@ -35,6 +36,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // Sélecteur de fichier appelé depuis Rust uniquement (aucune permission dialog côté frontend)
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         // Raccourci global (Alt+Espace…) enregistré depuis Rust : aucune permission côté frontend
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -67,6 +69,8 @@ pub fn run() {
             system::app_quit,
             system::quit_cancel,
             system::network_online,
+            updater::update_check,
+            updater::update_install,
             projects::projects_pending,
             databases::project_env_db,
             gitops::project_git_behind,

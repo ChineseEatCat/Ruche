@@ -383,6 +383,9 @@ export interface SystemSettings {
   /** Raccourci global : "Alt+Space", "Ctrl+Alt+Space", "Ctrl+Shift+Space" ou "" (aucun). */
   shortcut: string;
 }
+/** Mises à jour depuis les releases GitHub : null si Ruche est à jour. */
+export const updateCheck = () => invoke<{ version: string; notes: string | null } | null>("update_check");
+export const updateInstall = () => invoke<void>("update_install");
 export const systemGet = () => invoke<SystemSettings>("system_get");
 export const systemSet = (s: SystemSettings) =>
   invoke<SystemSettings>("system_set", { autostart: s.autostart, closeToTray: s.closeToTray, shortcut: s.shortcut });
