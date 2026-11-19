@@ -47,11 +47,10 @@ export default function App() {
       <main className="flex-1 flex flex-col min-w-0">
         <TitleBar />
         <div className={`flex-1 min-h-0 ${module.fullBleed ? "" : "overflow-y-auto px-7 pt-6 pb-10"}`}>
-          {isLocked(s, module.id) ? (
-            <LockScreen name={module.name} />
-          ) : (
-            <View key={`${module.id}/${s.view.sub ?? ""}`} module={module} sub={s.view.sub} />
-          )}
+          {/* Nouvelle clé à chaque vue : l'animation d'entrée rejoue */}
+          <div key={`${module.id}/${s.view.sub ?? ""}`} className={`h-full ${module.fullBleed ? "anim-fade" : "anim-view"}`}>
+            {isLocked(s, module.id) ? <LockScreen name={module.name} /> : <View module={module} sub={s.view.sub} />}
+          </div>
         </div>
       </main>
 
@@ -64,7 +63,7 @@ export default function App() {
       <QuitDialog />
 
       {s.toast && (
-        <div className="fixed z-50 bottom-6 left-1/2 -translate-x-1/2 px-4 py-2.5 bg-surface-2 border border-border rounded-[8px] text-text">
+        <div key={s.toast} className="anim-toast fixed z-50 bottom-6 left-1/2 -translate-x-1/2 px-4 py-2.5 bg-surface-2 border border-border rounded-[8px] text-text">
           {s.toast}
         </div>
       )}

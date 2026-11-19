@@ -1,22 +1,13 @@
+import { invoke } from "@tauri-apps/api/core";
 import { getState, setState, toast } from "./store";
 import { refreshGithub } from "../modules/github/github";
 import { loadAgenda } from "../modules/agenda/agenda";
 
 /**
- * Mode hors ligne : `navigator.onLine` (carte réseau) + une vérification toutes les 30 s, car un Wi-Fi
- * connecté peut ne pas avoir Internet. Adresse de test de Windows (celle qu'il interroge déjà lui-même).
+ * Mode hors ligne : état Internet de Windows (Ethernet ou Wi-Fi, comme l'icône réseau), lu côté Rust.
+ * Vérifié au changement de carte réseau et toutes les 15 s, car un Wi-Fi connecté peut ne pas avoir Internet.
  */
-const PROBE = "https://www.msftconnecttest.com/connecttest.txt";
-
-async function reachable() {
-  if (!navigator.onLine) return false;
-  try {
-    await fetch(PROBE, { mode: "no-cors", cache: "no-store", signal: AbortSignal.timeout(5000) });
-    return true;
-  } catch {
-    return false;
-  }
-}
+const reachable = () => invoke<boolean>("network_online").catch(() => true);
 
 async function check() {
   const online = await reachable();
@@ -34,5 +25,5 @@ export function watchNetwork() {
   window.addEventListener("online", check);
   window.addEventListener("offline", check);
   check();
-  setInterval(check, 30_000);
+  setInterval(check, 15_000);
 }

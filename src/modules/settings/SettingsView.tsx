@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Search, Upload, X } from "lucide-react";
-import { ACCENTS, FONTS, FONT_SIZES } from "../../lib/appearance";
+import { ACCENTS, FONTS, FONT_SIZES, THEMES, type Theme } from "../../lib/appearance";
 import { deleteUserFile, saveUserFile, type UserFileKind } from "../../lib/files";
 import { getState, setState, setUI, setUser, toast, useApp } from "../../lib/store";
 import { AppLogo, Avatar } from "../../components/Identity";
@@ -327,14 +327,13 @@ export default function SettingsView() {
 
       <Section title="Apparence">
         <Row label="Thème">
-          <Segmented
-            value={ui.theme}
-            options={[
-              { value: "dark", label: "Sombre" },
-              { value: "light", label: "Clair" },
-            ]}
-            onChange={(theme) => setUI({ theme })}
-          />
+          <select value={ui.theme} onChange={(e) => setUI({ theme: e.target.value as Theme })} className={input}>
+            {THEMES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
         </Row>
         <Row label="Couleur d'accent">
           {ACCENTS.map((c) => (

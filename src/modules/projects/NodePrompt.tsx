@@ -39,7 +39,7 @@ function Dialog({ project: p, check }: { project: Project; check: NodeCheck }) {
       .catch((e) => toast(String(e)));
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50" onMouseDown={(e) => e.target === e.currentTarget && !progress && close()}>
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 anim-overlay" onMouseDown={(e) => e.target === e.currentTarget && !progress && close()}>
       <div role="dialog" aria-label="Version de Node.js" className="w-[460px] flex flex-col gap-4 p-5 bg-surface border border-border rounded-[10px]">
         <div>
           <h2 className="text-[17px] font-semibold">Version de Node.js</h2>
@@ -118,7 +118,7 @@ export function PullPrompt() {
     launchProject(p, true);
   };
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50" onClick={close}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 anim-overlay" onClick={close}>
       <div className="w-[440px] max-w-[92vw] flex flex-col gap-4 p-5 rounded-[12px] border border-border bg-sidebar" onClick={(e) => e.stopPropagation()}>
         <div>
           <h2 className="font-semibold text-[16px]">{p.name} n'est pas à jour</h2>

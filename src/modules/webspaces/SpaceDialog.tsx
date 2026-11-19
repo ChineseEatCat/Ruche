@@ -60,7 +60,7 @@ const close = () => setState({ spaceDialog: null });
 
 function Frame({ title, children, onSubmit, ok }: { title: string; children: React.ReactNode; onSubmit: () => void; ok: boolean }) {
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 anim-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <form
         role="dialog"
         aria-label={title}

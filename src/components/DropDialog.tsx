@@ -70,7 +70,7 @@ export default function DropDialog() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50" onClick={close}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 anim-overlay" onClick={close}>
       <div className="w-[520px] max-w-[92vw] flex flex-col gap-4 p-5 rounded-[12px] border border-border bg-sidebar" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center">
           <h2 className="flex-1 font-semibold text-[16px]">Ranger {items.length > 1 ? `${items.length} fichiers` : "le fichier"}</h2>

@@ -4,6 +4,17 @@ import { readUserFile } from "./files";
 import { useApp } from "./store";
 import { applyWindowProfile } from "./window";
 
+/** Thèmes : tokens dans tokens.css, fonds (dégradés, grain) dans index.css. */
+export const THEMES = [
+  { id: "dark", name: "Sombre" },
+  { id: "light", name: "Clair" },
+  { id: "aurora", name: "Aurore · dégradé nuit" },
+  { id: "mist", name: "Brume · dégradé clair" },
+  { id: "paper", name: "Papier · clair chaud" },
+  { id: "slate", name: "Ardoise · sombre adouci" },
+] as const;
+export type Theme = (typeof THEMES)[number]["id"];
+
 export const FONTS = ["Inter", "Segoe UI", "Arial", "Verdana", "Georgia", "Consolas"];
 export const FONT_SIZES = [13, 14, 15, 16];
 export const ACCENTS = ["#7c6cff", "#3b82f6", "#14b8a6", "#3dd68c", "#f5b83d", "#f97316", "#e5484d", "#ec4899"];

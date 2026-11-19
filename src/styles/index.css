@@ -55,3 +55,74 @@ body {
   & th, & td { @apply border border-border px-2.5 py-1 text-left; }
   & th { @apply bg-surface font-semibold; }
 }
+
+/* ---------- Animations : courtes, sans bibliothèque ; coupées si Windows demande moins d'animations ---------- */
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+}
+@keyframes slide-in {
+  from { opacity: 0.3; transform: translateX(28px); }
+}
+@keyframes drop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+}
+
+:root { --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+/* Changement de vue. Les pages avec une webview native ne bougent pas (elle se place sur la position mesurée) : fondu seul. */
+.anim-view { animation: rise-in 200ms var(--ease-out) backwards; }
+.anim-fade { animation: fade-in 160ms ease-out backwards; }
+/* Fenêtres : fond qui s'assombrit, fenêtre qui monte */
+.anim-overlay { animation: fade-in 150ms ease-out backwards; }
+.anim-overlay > * { animation: pop-in 200ms var(--ease-out) backwards; }
+/* Panneaux latéraux (notifications, ressources) */
+.anim-panel { animation: slide-in 220ms var(--ease-out) backwards; }
+/* Listes déroulantes, toast */
+.anim-drop { animation: drop-in 140ms var(--ease-out) backwards; transform-origin: top; }
+.anim-toast { animation: pop-in 220ms var(--ease-out) backwards; }
+
+/* Survols et changements d'état en douceur (les classes transition-* de Tailwind restent prioritaires) */
+button, a, input, select, textarea, [role="switch"] {
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease, filter 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ---------- Thème Aurore (tokens dans tokens.css) ---------- */
+:root[data-theme="aurora"] body {
+  background:
+    radial-gradient(ellipse 70% 55% at 0% 0%, color-mix(in oklch, var(--accent) 34%, transparent), transparent 70%),
+    radial-gradient(ellipse 65% 60% at 100% 100%, oklch(from var(--accent) 0.6 0.14 calc(h + 150) / 0.2), transparent 70%),
+    radial-gradient(ellipse 50% 40% at 75% 0%, oklch(from var(--accent) 0.55 0.12 calc(h - 50) / 0.12), transparent 75%),
+    var(--bg);
+}
+/* ---------- Thème Brume : voile pastel de l'accent ---------- */
+:root[data-theme="mist"] body {
+  background:
+    radial-gradient(ellipse 70% 60% at 0% 0%, color-mix(in oklch, var(--accent) 20%, transparent), transparent 70%),
+    radial-gradient(ellipse 60% 55% at 100% 100%, oklch(from var(--accent) 0.85 0.08 calc(h + 150) / 0.35), transparent 70%),
+    var(--bg);
+}
+
+/* ---------- Thème Papier : grain fixe (SVG, une seule tuile, rien ne se redessine) ---------- */
+:root[data-theme="paper"] body {
+  background-color: var(--bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .28 0 0 0 0 .18 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Barre latérale, panneaux et fenêtres : verre dépoli sur les dégradés */
+:root[data-theme="aurora"] .bg-sidebar,
+:root[data-theme="mist"] .bg-sidebar {
+  backdrop-filter: blur(22px) saturate(1.4);
+}

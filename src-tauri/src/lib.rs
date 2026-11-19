@@ -66,6 +66,7 @@ pub fn run() {
             system::system_set,
             system::app_quit,
             system::quit_cancel,
+            system::network_online,
             projects::projects_pending,
             databases::project_env_db,
             gitops::project_git_behind,

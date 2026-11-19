@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { requestQuit } from "./QuitDialog";
-import { ChevronRight, ExternalLink, Home, LogOut, Moon, PanelLeft, Settings, Sun } from "lucide-react";
+import { ChevronRight, ExternalLink, Home, LogOut, Palette, PanelLeft, Settings } from "lucide-react";
+import { THEMES, type Theme } from "../lib/appearance";
 import { navigate, setState, setUI, useApp } from "../lib/store";
 import { navSections, sameView, type NavEntry } from "../modules/registry";
 import { badgeCounts } from "../modules/notifications/badges";
@@ -9,6 +10,9 @@ import Badge from "./Badge";
 import { AppLogo, Avatar } from "./Identity";
 
 const iconBtn = "w-[30px] h-[30px] rounded-[6px] grid place-items-center text-text-2 hover:bg-hover hover:text-text";
+
+/** Thème suivant dans la liste des Paramètres (bouton du pied de la barre latérale). */
+const nextTheme = (t: Theme) => THEMES[(THEMES.findIndex((x) => x.id === t) + 1) % THEMES.length];
 
 export default function Sidebar() {
   const s = useApp((s) => s);
@@ -128,8 +132,8 @@ export default function Sidebar() {
           <>
             <span className="flex-1 truncate text-text-2">@{s.user.handle}</span>
             <div className="flex gap-0.5">
-              <button className={iconBtn} title={s.ui.theme === "dark" ? "Thème clair" : "Thème sombre"} onClick={() => setUI({ theme: s.ui.theme === "dark" ? "light" : "dark" })}>
-                {s.ui.theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+              <button className={iconBtn} title={`Thème suivant : ${nextTheme(s.ui.theme).name}`} onClick={() => setUI({ theme: nextTheme(s.ui.theme).id })}>
+                <Palette size={15} />
               </button>
               <button className={iconBtn} title="Paramètres" onClick={() => navigate({ module: "settings" })}>
                 <Settings size={15} />

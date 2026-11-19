@@ -22,15 +22,17 @@ const plural = (n: number, word: string) => `${n} ${word}${n > 1 ? "s" : ""}`;
 
 export default function QuitDialog() {
   const pending = useApp((s) => s.quitCheck);
-  // Ce qui s'arrête avec Ruche : services et scripts lancés par elle (sauf « laisser tourner »), terminaux
-  const stops = useApp((s) =>
-    s.servicesConfig?.keepRunning
-      ? []
-      : s.serviceStatus
-          .filter((x) => x.state === "running")
-          .map((x) => s.servicesConfig?.services.find((c) => c.id === x.id)?.name ?? s.projects.find((p) => x.id.startsWith(`project:${p.id}`))?.name ?? x.id),
-  );
+  // Sélecteurs sans nouveau tableau : useSyncExternalStore boucle si l'instantané change à chaque lecture
+  const config = useApp((s) => s.servicesConfig);
+  const status = useApp((s) => s.serviceStatus);
+  const projects = useApp((s) => s.projects);
   const terminals = useApp((s) => s.terminals.filter((t) => !t.exited).length);
+  // Ce qui s'arrête avec Ruche : services et scripts lancés par elle (sauf « laisser tourner »), terminaux
+  const stops = config?.keepRunning
+    ? []
+    : status
+        .filter((x) => x.state === "running")
+        .map((x) => config?.services.find((c) => c.id === x.id)?.name ?? projects.find((p) => x.id.startsWith(`project:${p.id}`))?.name ?? x.id);
 
   useEffect(() => {
     // ✕, Alt+F4 ou « Quitter » du menu de la zone de notification
@@ -40,7 +42,7 @@ export default function QuitDialog() {
   if (!pending) return null;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50" onClick={cancel}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 anim-overlay" onClick={cancel}>
       <div className="w-[480px] max-w-[92vw] flex flex-col gap-4 p-5 rounded-[12px] border border-border bg-sidebar" onClick={(e) => e.stopPropagation()}>
         <div>
           <h2 className="font-semibold text-[16px]">Avant de fermer</h2>

@@ -85,7 +85,7 @@ export default function ConnectionForm({ initial, onClose }: { initial: DbConnec
     `h-[30px] px-3 rounded-[7px] border text-[13px] font-medium ${on ? "border-accent bg-accent-soft text-text" : "border-border text-text-2 hover:bg-surface-2"}`;
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 anim-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-label="Connexion" className="w-[560px] max-h-[90vh] overflow-y-auto flex flex-col gap-4 p-5 bg-surface border border-border rounded-[10px]">
         <h2 className="text-[17px] font-semibold">{isNew ? "Nouvelle connexion" : `Modifier ${initial.name}`}</h2>
 

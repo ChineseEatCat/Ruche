@@ -1,3 +1,4 @@
+import type { Theme } from "./appearance";
 import { useSyncExternalStore } from "react";
 import { load, type Store } from "@tauri-apps/plugin-store";
 import type { GhNotif } from "../modules/github/github";
@@ -69,7 +70,7 @@ export interface Notification {
 
 export interface UI {
   sidebarCollapsed: boolean;
-  theme: "dark" | "light";
+  theme: Theme;
   accent: string;
   /** Nom d'une police système, ou "custom" pour la police importée. */
   font: string;

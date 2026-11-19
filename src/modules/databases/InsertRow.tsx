@@ -50,7 +50,7 @@ export default function InsertRow({ c, schema, table, onClose, onDone }: { c: Db
   };
 
   return (
-    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 anim-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-label="Ajouter une ligne" className="w-[560px] max-h-[90vh] overflow-y-auto flex flex-col gap-4 p-5 bg-surface border border-border rounded-[10px]">
         <h2 className="text-[17px] font-semibold">Ajouter une ligne dans {table}</h2>
         {cols ? (

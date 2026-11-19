@@ -193,7 +193,7 @@ export default function SearchBar() {
       </label>
 
       {open && (
-        <div className="absolute z-50 top-[42px] inset-x-0 p-1 bg-surface border border-border rounded-[10px]">
+        <div className="anim-drop absolute z-50 top-[42px] inset-x-0 p-1 bg-surface border border-border rounded-[10px]">
           {results.length === 0 && <div className="px-3 py-2.5 text-text-3">Aucun résultat</div>}
           {results.map((r, i) => {
             const Icon = r.icon;

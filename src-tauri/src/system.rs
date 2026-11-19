@@ -228,6 +228,29 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
+/// Accès à Internet, d'après Windows (comme l'icône réseau : Ethernet, Wi-Fi, portail captif).
+/// Si Windows dit non (proxy d'école qui bloque sa sonde), essai direct vers github.com:443 (2 s).
+#[tauri::command(async)]
+pub fn network_online() -> bool {
+    use windows::Win32::Networking::NetworkListManager::{INetworkListManager, NetworkListManager, NLM_CONNECTIVITY_IPV4_INTERNET, NLM_CONNECTIVITY_IPV6_INTERNET};
+    use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED};
+    let windows_says = unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL)
+            .and_then(|nlm| nlm.GetConnectivity())
+            .map(|c| c.0 & (NLM_CONNECTIVITY_IPV4_INTERNET.0 | NLM_CONNECTIVITY_IPV6_INTERNET.0) != 0)
+    };
+    if windows_says.unwrap_or(false) {
+        return true;
+    }
+    use std::net::ToSocketAddrs;
+    ("github.com", 443)
+        .to_socket_addrs()
+        .ok()
+        .and_then(|mut a| a.next())
+        .is_some_and(|addr| std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_secs(2)).is_ok())
+}
+
 /// Fermeture annulée dans la fenêtre de vérification.
 #[tauri::command]
 pub fn quit_cancel() {

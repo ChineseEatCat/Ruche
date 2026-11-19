@@ -82,7 +82,7 @@ export default function StatsPanel() {
   return (
     <>
       <div className="fixed inset-0 top-[52px] z-30" onClick={close} />
-      <aside className="fixed z-40 top-[52px] right-0 bottom-0 w-[400px] flex flex-col bg-sidebar border-l border-border">
+      <aside className="anim-panel fixed z-40 top-[52px] right-0 bottom-0 w-[400px] flex flex-col bg-sidebar border-l border-border">
         <header className="h-[52px] flex-none flex items-center gap-1 pl-4 pr-2 border-b border-border">
           <h2 className="flex-1 font-semibold text-[15px]">Ressources</h2>
           <button className={iconBtn} title="Fermer" onClick={close}>

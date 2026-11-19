@@ -32,3 +32,68 @@
   --text-2: #52525b;
   --text-3: #8b8b93;
 }
+
+/*
+ * Aurore : nuit bleutée et lueurs qui suivent la couleur d'accent (la principale, et sa complémentaire
+ * calculée en OKLCH). Le fond reste fixe (pas d'animation : rien ne se redessine en continu). Cartes opaques,
+ * teintées par l'accent, pour que les listes, en-têtes collants et menus restent lisibles.
+ */
+:root[data-theme="aurora"] {
+  color-scheme: dark;
+  --bg: #0a0b14;
+  --sidebar: rgb(12 13 24 / 0.58);
+  --surface: color-mix(in oklch, var(--accent) 7%, #11121d);
+  --surface-2: color-mix(in oklch, var(--accent) 13%, #171828);
+  --hover: color-mix(in oklch, var(--accent) 9%, #141523);
+  --border: color-mix(in oklch, var(--accent) 14%, #1e1f2f);
+  --border-strong: color-mix(in oklch, var(--accent) 30%, #35364b);
+  --text: #eeeef6;
+  --text-2: #a7a8bf;
+  --text-3: #707190;
+  --accent-soft: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Papier : clair et chaud, comme une feuille (grain léger dans index.css). Reposant en pleine journée. */
+:root[data-theme="paper"] {
+  color-scheme: light;
+  --bg: #f4efe4;
+  --sidebar: #ece5d6;
+  --surface: #faf6ee;
+  --surface-2: #e8e0cd;
+  --hover: #efe8d9;
+  --border: #ddd2bd;
+  --border-strong: #c2b398;
+  --text: #2b2620;
+  --text-2: #5e5446;
+  --text-3: #8d806c;
+}
+
+/* Brume : clair, voile pastel tiré de la couleur d'accent (dégradé dans index.css). */
+:root[data-theme="mist"] {
+  color-scheme: light;
+  --bg: #f5f5fa;
+  --sidebar: rgb(255 255 255 / 0.55);
+  --surface: #ffffff;
+  --surface-2: color-mix(in oklch, var(--accent) 9%, #f0f0f5);
+  --hover: color-mix(in oklch, var(--accent) 5%, #f3f3f7);
+  --border: color-mix(in oklch, var(--accent) 11%, #e2e2e9);
+  --border-strong: color-mix(in oklch, var(--accent) 24%, #c6c6d0);
+  --text: #1b1b24;
+  --text-2: #4e4f62;
+  --text-3: #89899c;
+}
+
+/* Ardoise : gris bleuté, contraste adouci, pour les longues sessions le soir. */
+:root[data-theme="slate"] {
+  color-scheme: dark;
+  --bg: #1c2128;
+  --sidebar: #181c22;
+  --surface: #232932;
+  --surface-2: #2b323d;
+  --hover: #272d36;
+  --border: #323a46;
+  --border-strong: #4a5464;
+  --text: #e3e7ee;
+  --text-2: #a3acba;
+  --text-3: #737d8c;
+}
