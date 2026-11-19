@@ -136,6 +136,12 @@ export interface Data {
 }
 
 /** Événement de l'agenda créé dans Ruche. Dates au format des champs : `2026-11-19T09:00`, ou `2026-11-19` (journée entière, fin incluse). */
+/** Vérification avant de lancer un projet (fenêtre LaunchCheck). */
+export type LaunchCheck =
+  | { kind: "pull"; project: Project; behind: number }
+  | { kind: "deps"; project: Project; deps: string[] }
+  | { kind: "ports"; project: Project; ports: { port: number; service: string; pid: number; name: string }[] };
+
 export interface AgendaEvent {
   id: string;
   title: string;
@@ -145,6 +151,8 @@ export interface AgendaEvent {
   allDay: boolean;
   kind: "ecole" | "entreprise" | "autre";
   repeat: "" | "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
+  /** Rendu lié à un projet : compte à rebours dans sa fiche et dans « Aujourd'hui ». */
+  projectId?: string | null;
 }
 
 const ALL = ["ecole", "entreprise", "perso"];
@@ -212,8 +220,8 @@ interface Session {
   unlocked: boolean;
   /** Projet en cours : ce que son lancement a démarré (services, script npm `project:<id>`, conteneurs), arrêté par « Terminer ». */
   workingOn: { id: string; services: string[]; containers: string[] } | null;
-  /** Lancement en attente : le dépôt distant a des commits pas encore récupérés. */
-  pullPrompt: { project: Project; behind: number } | null;
+  /** Lancement en attente : commits distants à récupérer, dépendances à réinstaller ou port déjà pris. */
+  launchCheck: LaunchCheck | null;
   /** Fermeture en attente : projets avec du travail non poussé. */
   quitCheck: Pending[] | null;
   /** Applications détectées (apps.json, géré par Rust), partagées entre profils. null = pas encore chargées. */
@@ -254,7 +262,7 @@ interface Session {
 
 export type State = Data & Session;
 
-let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, quitCheck: null, pullPrompt: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null };
+let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, quitCheck: null, launchCheck: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null };
 let disk: Store | null = null;
 const listeners = new Set<() => void>();
 

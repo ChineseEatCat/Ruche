@@ -1,10 +1,10 @@
 import { useMemo } from "react";
-import { CalendarDays, GitPullRequest, Mail, MessageSquare, Server, type LucideIcon } from "lucide-react";
+import { CalendarClock, CalendarDays, GitPullRequest, Mail, MessageSquare, Server, type LucideIcon } from "lucide-react";
 import Badge from "../../components/Badge";
 import { isModuleEnabled, navigate, useApp } from "../../lib/store";
 import { badgeCounts } from "../notifications/badges";
 import { runningCount } from "../services/services";
-import { addDays, dayKind, hm, KINDS, slots, startOfDay } from "../agenda/agenda";
+import { addDays, dayKind, deadlines, dueIn, hm, KINDS, slots, startOfDay } from "../agenda/agenda";
 
 /** Bloc « Aujourd'hui » : la suite de la journée (agenda) et ce qui attend (non-lus, services). */
 export function TodayWidget() {
@@ -13,6 +13,7 @@ export function TodayWidget() {
   const minute = Math.floor(+now / 60_000);
   const day = useMemo(() => slots(s, startOfDay(now), addDays(now, 1)), [s.agenda, s.agendaEvents, Math.floor(minute / 1440)]);
   const left = day.filter((x) => x.end > now);
+  const due = useMemo(() => deadlines(s, 7), [s.agendaEvents, Math.floor(minute / 1440)]);
   const kind = dayKind(s, day, now);
   const counts = useMemo(() => badgeCounts(s), [s]);
   const on = (m: string) => isModuleEnabled(s, m);
@@ -48,6 +49,23 @@ export function TodayWidget() {
             </button>
           )}
           {left.length > 4 && <span className="text-[12px] text-text-3">+{left.length - 4} autres</span>}
+        </div>
+      )}
+      {due.length > 0 && (
+        <div className="flex flex-col -mx-2 border-t border-border pt-2">
+          {due.slice(0, 3).map(({ slot, event }) => {
+            const project = s.projects.find((p) => p.id === event.projectId);
+            return (
+              <button key={slot.key} onClick={() => navigate(project ? { module: "projects", sub: project.id } : { module: "agenda" })} className="h-9 flex items-center gap-3 px-2 rounded-[7px] hover:bg-hover text-left">
+                <CalendarClock size={16} className="text-yellow" />
+                <span className="flex-1 truncate">
+                  {slot.title}
+                  {project && <span className="text-text-3"> · {project.name}</span>}
+                </span>
+                <span className="text-[12.5px] text-yellow font-medium">{dueIn(slot.start)}</span>
+              </button>
+            );
+          })}
         </div>
       )}
       <div className="flex flex-col -mx-2 border-t border-border pt-2">

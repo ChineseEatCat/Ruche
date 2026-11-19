@@ -85,6 +85,7 @@ const blankEvent = (start: Date): AgendaEvent => ({
 /** Création / modification d'un événement de l'agenda. */
 function EventForm({ initial, close }: { initial: AgendaEvent; close: () => void }) {
   const exists = useApp((s) => s.agendaEvents.some((e) => e.id === initial.id));
+  const projects = useApp((s) => s.projects);
   const [e, setE] = useState(initial);
   const [confirm, setConfirm] = useState(false);
   const set = (p: Partial<AgendaEvent>) => setE((x) => ({ ...x, ...p }));
@@ -121,6 +122,15 @@ function EventForm({ initial, close }: { initial: AgendaEvent; close: () => void
         </div>
         <span className="text-text-2">Lieu</span>
         <input className={input} maxLength={120} placeholder="Salle 204, Teams…" value={e.location} onChange={(x) => set({ location: x.target.value })} />
+        <span className="text-text-2">Rendu du projet</span>
+        <select className={`${input} w-fit`} value={e.projectId ?? ""} onChange={(x) => set({ projectId: x.target.value || null })}>
+          <option value="">Aucun</option>
+          {projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
         <span className="text-text-2">Répétition</span>
         <select className={`${input} w-fit`} value={e.repeat} onChange={(x) => set({ repeat: x.target.value as AgendaEvent["repeat"] })}>
           {Object.entries(REPEATS).map(([k, v]) => (
@@ -288,9 +298,14 @@ function Week({ cursor, list, open, create }: GridProps) {
 export default function AgendaView({ sub }: { module: ModuleDef; sub?: string }) {
   const s = useApp((s) => s);
   const [mode, setMode] = useState<"week" | "month">("week");
-  const [cursor, setCursor] = useState(() => startOfDay(sub && !isNaN(+new Date(`${sub}T00:00`)) ? new Date(`${sub}T00:00`) : new Date()));
+  const [cursor, setCursor] = useState(() => startOfDay(sub && !sub.startsWith("rendu:") && !isNaN(+new Date(`${sub}T00:00`)) ? new Date(`${sub}T00:00`) : new Date()));
   const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<AgendaEvent | null>(null);
+  // « Ajouter un rendu » depuis la fiche d'un projet : journée entière demain, liée au projet
+  const [editing, setEditing] = useState<AgendaEvent | null>(() => {
+    if (!sub?.startsWith("rendu:")) return null;
+    const day = toInput(addDays(startOfDay(new Date()), 1), true);
+    return { ...blankEvent(new Date()), title: "Rendu ", allDay: true, start: day, end: day, projectId: sub.slice(6) };
+  });
   const [confirm, setConfirm] = useState<string | null>(null);
   const calendars = s.agenda?.calendars ?? [];
 

@@ -9,7 +9,7 @@ import StatsPanel from "./components/StatsPanel";
 import NotificationPanel from "./modules/notifications/NotificationPanel";
 import { listenWebStates } from "./modules/webspaces/targets";
 import { listenServices } from "./modules/services/services";
-import NodePrompt, { PullPrompt } from "./modules/projects/NodePrompt";
+import NodePrompt, { LaunchCheck } from "./modules/projects/NodePrompt";
 import SpaceDialog from "./modules/webspaces/SpaceDialog";
 import DropDialog from "./components/DropDialog";
 import QuitDialog from "./components/QuitDialog";
@@ -57,7 +57,7 @@ export default function App() {
       {s.notificationPanel && <NotificationPanel />}
       {s.statsPanel && <StatsPanel />}
       <NodePrompt />
-      <PullPrompt />
+      <LaunchCheck />
       <SpaceDialog />
       <DropDialog />
       <QuitDialog />

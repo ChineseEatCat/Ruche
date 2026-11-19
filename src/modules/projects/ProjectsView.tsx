@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, Code2, Database, FileText, FolderGit2, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
+  AlertTriangle, CalendarClock, Code2, Database, FileText, FolderGit2, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { navigate, setState, toast, useApp } from "../../lib/store";
 import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
@@ -19,6 +19,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { projectSetLinks } from "../../lib/tauri";
 import GitPanel from "./GitPanel";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
+import { deadlines, dueIn } from "../agenda/agenda";
 import { noteCreate } from "../../lib/tauri";
 
 const btn =
@@ -72,6 +73,40 @@ function EnvDbCard({ p }: { p: Project }) {
         Créer la connexion
       </button>
     </section>
+  );
+}
+
+/** Rendus du projet : événements de l'agenda liés au projet, avec compte à rebours. */
+function DeadlinesCard({ p }: { p: Project }) {
+  const agendaEvents = useApp((s) => s.agendaEvents);
+  const list = useMemo(() => deadlines({ agenda: null, agendaEvents }, 120, p.id), [agendaEvents, p.id]);
+  return (
+    <Card
+      title="Rendus"
+      action={
+        <button className="text-[13px] text-text-2 hover:text-text" onClick={() => navigate({ module: "agenda", sub: `rendu:${p.id}` })}>
+          Ajouter un rendu
+        </button>
+      }
+    >
+      {!list.length ? (
+        <p className="text-text-3">Aucun rendu prévu. Une date liée au projet s'affiche ici et dans « Aujourd'hui ».</p>
+      ) : (
+        <div className="flex flex-col">
+          {list.slice(0, 6).map(({ slot }) => {
+            const soon = +slot.start - Date.now() < 3 * 864e5;
+            return (
+              <button key={slot.key} className="flex items-center gap-3 h-8 px-2 -mx-2 rounded-[6px] text-left hover:bg-hover" onClick={() => navigate({ module: "agenda", sub: slot.start.toLocaleDateString("sv-SE") })}>
+                <CalendarClock size={14} className={soon ? "text-yellow flex-none" : "text-text-3 flex-none"} />
+                <span className="flex-1 truncate">{slot.title}</span>
+                <span className="text-[12.5px] text-text-3">{slot.start.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" })}</span>
+                <span className={`text-[12.5px] w-[100px] text-right ${soon ? "text-yellow font-medium" : "text-text-2"}`}>{dueIn(slot.start)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -196,6 +231,8 @@ const KindBadge = ({ kind }: { kind: string }) => (
 
 function ProjectCard({ p }: { p: Project }) {
   const running = useApp((s) => npmRunning(s, p.id));
+  const agendaEvents = useApp((s) => s.agendaEvents);
+  const next = useMemo(() => deadlines({ agenda: null, agendaEvents }, 14, p.id)[0], [agendaEvents, p.id]);
   return (
     <div
       onClick={() => navigate({ module: "projects", sub: p.id })}
@@ -204,6 +241,11 @@ function ProjectCard({ p }: { p: Project }) {
       <div className="flex items-center gap-2">
         <FolderGit2 size={18} className="text-text-2 flex-none" />
         <span className="flex-1 font-semibold truncate">{p.name}</span>
+        {next && (
+          <span className="px-1.5 rounded-[4px] text-[11px] font-semibold bg-yellow/15 text-yellow" title={next.slot.title}>
+            Rendu {dueIn(next.slot.start)}
+          </span>
+        )}
         <KindBadge kind={p.kind} />
       </div>
       <div className="text-[12.5px] text-text-3 truncate" title={p.path}>
@@ -754,6 +796,8 @@ function ProjectDetail({ p }: { p: Project }) {
         <LinksCard key={p.id} p={p} />
         <ProjectNotesCard p={p} />
       </div>
+
+      <DeadlinesCard p={p} />
 
       {info?.git && <GitPanel key={p.id} p={p} reload={inspect} />}
 

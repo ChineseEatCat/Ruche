@@ -119,7 +119,7 @@ function LocalOrWeb({ drive }: { drive: Drive }) {
 export function WebPane({ target, extra }: { target: WebTarget; extra?: ReactNode }) {
   const area = useRef<HTMLDivElement>(null);
   // Une webview native passe au-dessus du HTML : on la masque sous les panneaux qui la recouvriraient
-  const covered = useApp((s) => s.notificationPanel || s.statsPanel || s.searchOpen || !!s.spaceDialog || !!s.quitCheck || !!s.pullPrompt || !!s.nodePrompt);
+  const covered = useApp((s) => s.notificationPanel || s.statsPanel || s.searchOpen || !!s.spaceDialog || !!s.quitCheck || !!s.launchCheck || !!s.nodePrompt);
   // Hors ligne : la page n'est pas affichée (ni créée), elle le sera au retour de la connexion
   const offline = useApp((s) => !s.online) && !target.url.startsWith("http://localhost");
   const zoom = useApp((s) => s.ui.fontSize / 14);

@@ -84,6 +84,25 @@ export function slots(s: Pick<State, "agenda" | "agendaEvents">, from: Date, to:
 /** Événement créé dans Ruche derrière une occurrence (null : calendrier abonné, en lecture seule). */
 export const ownEvent = (s: Pick<State, "agendaEvents">, x: Slot) => (x.cal.id.startsWith("local-") ? s.agendaEvents.find((e) => x.key.startsWith(`${e.id}@`)) ?? null : null);
 
+/** Rendus : occurrences à venir (`days` jours) des événements de Ruche liés à un projet. */
+export function deadlines(s: Pick<State, "agenda" | "agendaEvents">, days: number, projectId?: string) {
+  if (!s.agendaEvents.some((e) => e.projectId && (!projectId || e.projectId === projectId))) return [];
+  const now = new Date();
+  return slots({ agenda: null, agendaEvents: s.agendaEvents }, startOfDay(now), addDays(now, days))
+    .filter((x) => x.end > now)
+    .map((x) => ({ slot: x, event: ownEvent(s, x)! }))
+    .filter(({ event }) => event?.projectId && (!projectId || event.projectId === projectId));
+}
+
+/** « aujourd'hui », « demain », « dans 3 jours », « dans 2 semaines ». */
+export function dueIn(d: Date) {
+  const days = Math.round((+startOfDay(d) - +startOfDay(new Date())) / 864e5);
+  if (days <= 0) return "aujourd'hui";
+  if (days === 1) return "demain";
+  if (days < 14) return `dans ${days} jours`;
+  return `dans ${Math.round(days / 7)} semaines`;
+}
+
 export function saveEvent(e: AgendaEvent) {
   setState((s) => ({ agendaEvents: s.agendaEvents.some((x) => x.id === e.id) ? s.agendaEvents.map((x) => (x.id === e.id ? e : x)) : [...s.agendaEvents, e] }));
 }

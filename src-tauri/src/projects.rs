@@ -807,6 +807,49 @@ fn run_script(app: &AppHandle, p: &Project, script: &str, id: &str) -> Result<()
         .map_err(|e| format!("npm run {script} : {e}"))
 }
 
+/// Dépendances à réinstaller : fichier de verrouillage plus récent que l'installation
+/// (après un pull, un changement de branche, un clone…). 5 s de marge : l'installation réécrit parfois le verrou juste après.
+fn stale_deps(dir: &Path) -> Vec<String> {
+    let mtime = |f: &str| fs::metadata(dir.join(f)).and_then(|m| m.modified()).ok();
+    [("composer", "composer.lock", "vendor/composer/installed.json"), ("npm", "package-lock.json", "node_modules/.package-lock.json")]
+        .into_iter()
+        .filter(|(_, lock, installed)| match (mtime(lock), mtime(installed)) {
+            (Some(l), Some(i)) => l.duration_since(i).is_ok_and(|d| d > Duration::from_secs(5)),
+            (Some(_), None) => true,
+            _ => false,
+        })
+        .map(|(tool, ..)| tool.to_string())
+        .collect()
+}
+
+#[tauri::command(async)]
+pub fn project_deps_status(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    Ok(stale_deps(Path::new(&find(&app, &id)?.path)))
+}
+
+/// `composer install` ou `npm install` dans le dossier du projet : commande fixe, avec le PHP et le Node du projet.
+#[tauri::command(async)]
+pub fn project_install_deps(app: AppHandle, id: String, tool: String) -> Result<(), String> {
+    let p = find(&app, &id)?;
+    let args: &[&str] = match tool.as_str() {
+        "composer" => &["composer", "install", "--no-interaction"],
+        "npm" => &["npm", "install", "--no-audit", "--no-fund"],
+        _ => return Err("outil inconnu".into()),
+    };
+    let mut cmd = Command::new("cmd.exe");
+    cmd.args(["/D", "/C"]).args(args).current_dir(&p.path).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).env("NO_COLOR", "1");
+    if let Some(path) = tools_path(&p) {
+        cmd.env("PATH", path);
+    }
+    let out = cmd.output().map_err(|e| format!("{} : {e}", args[0]))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    Err(format!("{} install : {}", args[0], lines[lines.len().saturating_sub(3)..].join(" ")))
+}
+
 #[tauri::command(async)]
 pub fn project_stop(app: AppHandle, id: String) -> Result<(), String> {
     stop_npm(&app, &find(&app, &id)?);
@@ -878,6 +921,19 @@ mod tests {
     fn env_names() {
         assert!(valid_env_name(".env") && valid_env_name(".env.local") && valid_env_name(".env.test_1"));
         assert!(!valid_env_name("env") && !valid_env_name(".env/../x") && !valid_env_name(r".env\x") && !valid_env_name(".env..x") && !valid_env_name("C:.env"));
+    }
+
+    #[test]
+    fn deps_staleness() {
+        let dir = std::env::temp_dir().join(format!("ruche-deps-{}", std::process::id()));
+        fs::create_dir_all(dir.join("vendor/composer")).unwrap();
+        fs::write(dir.join("composer.lock"), "{}").unwrap();
+        assert_eq!(stale_deps(&dir), vec!["composer"]); // jamais installé
+        fs::write(dir.join("vendor/composer/installed.json"), "{}").unwrap();
+        assert!(stale_deps(&dir).is_empty()); // installé juste après
+        fs::write(dir.join("package-lock.json"), "{}").unwrap();
+        assert_eq!(stale_deps(&dir), vec!["npm"]);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

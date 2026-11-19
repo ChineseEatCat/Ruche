@@ -1,5 +1,5 @@
 import { forProfile, getState, navigate, setState, switchProfile, toast, type State } from "../../lib/store";
-import { dockerAction, dockerContainers, projectGitBehind, projectStop as stopNpm, serviceStop } from "../../lib/tauri";
+import { dockerAction, dockerContainers, portOwner, projectDepsStatus, projectGitBehind, projectStop as stopNpm, serviceStop } from "../../lib/tauri";
 import {
   projectAdd,
   projectEditors,
@@ -70,8 +70,14 @@ export const projectFields = (p: Project): ProjectFields => ({
   profileIds: p.profileIds,
 });
 
-/** Lance le projet ; `pulled` : la vérification du dépôt distant est déjà faite (fenêtre PullPrompt). */
-export async function launchProject(p: Project, pulled = false) {
+/** Vérifications déjà faites (relance depuis la fenêtre LaunchCheck). */
+export type Checked = { pull?: boolean; deps?: boolean; ports?: boolean };
+
+/**
+ * Lance le projet, après trois vérifications qui peuvent ouvrir la fenêtre LaunchCheck :
+ * commits distants à récupérer, dépendances à réinstaller, port d'un service déjà pris par un autre programme.
+ */
+export async function launchProject(p: Project, done: Checked = {}) {
   // Script npm : la version de Node.js demandée doit être installée, sinon on demande quoi faire (NodePrompt)
   if (p.npmScript) {
     try {
@@ -82,10 +88,20 @@ export async function launchProject(p: Project, pulled = false) {
     }
   }
   // Rappel de pull : le dépôt distant a-t-il des commits pas encore récupérés ?
-  if (!pulled && getState().online) {
+  if (!done.pull && getState().online) {
     toast(`Vérification du dépôt de ${p.name}…`);
     const behind = await projectGitBehind(p.id).catch(() => null);
-    if (behind) return setState({ pullPrompt: { project: p, behind }, toast: null });
+    if (behind) return setState({ launchCheck: { kind: "pull", project: p, behind }, toast: null });
+  }
+  // Dépendances : composer.lock / package-lock.json plus récents que l'installation (après un pull, par exemple)
+  if (!done.deps) {
+    const deps = await projectDepsStatus(p.id).catch(() => []);
+    if (deps.length) return setState({ launchCheck: { kind: "deps", project: p, deps }, toast: null });
+  }
+  // Ports des services à démarrer déjà pris par un autre programme (XAMPP, Laragon, un autre MySQL…)
+  if (!done.ports) {
+    const ports = await busyPorts(p);
+    if (ports.length) return setState({ launchCheck: { kind: "ports", project: p, ports }, toast: null });
   }
   await beginWork(p);
   toast(`Lancement de ${p.name}…`);
@@ -96,6 +112,14 @@ export async function launchProject(p: Project, pulled = false) {
   } catch (e) {
     toast(String(e));
   }
+}
+
+/** Services du projet pas encore lancés par Ruche dont le port est déjà pris. */
+async function busyPorts(p: Project) {
+  const s = getState();
+  const todo = (s.servicesConfig?.services ?? []).filter((c) => p.services.includes(c.id) && !s.serviceStatus.some((x) => x.id === c.id && x.state === "running"));
+  const owners = await Promise.all(todo.map((c) => portOwner(c.port).then((o) => (o ? { port: c.port, service: c.name, pid: o.pid, name: o.name } : null), () => null)));
+  return owners.filter((o) => o !== null);
 }
 
 /**

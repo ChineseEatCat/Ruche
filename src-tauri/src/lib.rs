@@ -70,6 +70,8 @@ pub fn run() {
             projects::projects_pending,
             databases::project_env_db,
             gitops::project_git_behind,
+            projects::project_deps_status,
+            projects::project_install_deps,
             system::tray_set_favorites,
             agenda::agenda_list,
             agenda::agenda_add_url,

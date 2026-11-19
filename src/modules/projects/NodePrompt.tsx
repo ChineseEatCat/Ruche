@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { setState, toast, useApp } from "../../lib/store";
-import { nodeDownload, projectGitSync, projectUpdate, type NodeCheck, type Project } from "../../lib/tauri";
+import { killPortOwner, nodeDownload, projectGitSync, projectInstallDeps, projectUpdate, type NodeCheck, type Project } from "../../lib/tauri";
 import { DownloadProgress, NODE_SOURCES, useDownloadProgress } from "../services/ServiceCards";
 import { launchProject, projectFields } from "./projects";
 
@@ -95,46 +95,94 @@ function Dialog({ project: p, check }: { project: Project; check: NodeCheck }) {
 }
 
 /** Lancement d'un projet dont la version de Node.js n'est pas installée : télécharger, ou en choisir une autre. */
-/** Avant de lancer : le dépôt distant a de nouveaux commits. */
-export function PullPrompt() {
-  const prompt = useApp((s) => s.pullPrompt);
-  const [busy, setBusy] = useState(false);
-  if (!prompt) return null;
-  const { project: p, behind } = prompt;
-  const close = () => setState({ pullPrompt: null });
-  const go = (pull: boolean) => async () => {
-    if (pull) {
-      setBusy(true);
-      try {
-        toast(await projectGitSync(p.id, "pull"));
-      } catch (e) {
-        // Pull impossible (modifications locales, historique divergent) : on reste ici, « Lancer sans pull » reste possible
-        setBusy(false);
-        return toast(`Pull impossible : ${e}`);
-      }
-      setBusy(false);
-    }
+const TOOLS: Record<string, string> = { composer: "composer.lock", npm: "package-lock.json" };
+
+/** Avant de lancer : commits distants à récupérer, dépendances à réinstaller, ou port déjà pris. */
+export function LaunchCheck() {
+  const check = useApp((s) => s.launchCheck);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!check) return null;
+  const p = check.project;
+  const close = () => setState({ launchCheck: null });
+  // Chaque étape relance le lancement en sautant ce qui est déjà vérifié
+  const skip = check.kind === "pull" ? { pull: true } : check.kind === "deps" ? { pull: true, deps: true } : { pull: true, deps: true, ports: true };
+  const go = () => {
     close();
-    launchProject(p, true);
+    launchProject(p, skip);
   };
+  const act = (label: string, run: () => Promise<unknown>) => async () => {
+    setBusy(label);
+    try {
+      await run();
+    } catch (e) {
+      // On reste dans la fenêtre : « … quand même » reste possible
+      setBusy(null);
+      return toast(String(e));
+    }
+    setBusy(null);
+    go();
+  };
+
+  let title: string, body: React.ReactNode, skipLabel: string, action: { label: string; busy: string; run: () => Promise<unknown> };
+  if (check.kind === "pull") {
+    title = `${p.name} n'est pas à jour`;
+    body = `Le dépôt distant a ${check.behind} commit${check.behind > 1 ? "s" : ""} que tu n'as pas encore récupéré${check.behind > 1 ? "s" : ""}.`;
+    skipLabel = "Lancer sans pull";
+    action = { label: "Pull puis lancer", busy: "Pull…", run: () => projectGitSync(p.id, "pull").then(toast) };
+  } else if (check.kind === "deps") {
+    title = "Dépendances à mettre à jour";
+    body = (
+      <>
+        {check.deps.map((d) => TOOLS[d]).join(" et ")} {check.deps.length > 1 ? "ont" : "a"} changé depuis la dernière installation (un pull, un changement de branche…).
+        Sans réinstaller, le projet risque de ne pas démarrer.
+      </>
+    );
+    skipLabel = "Lancer sans installer";
+    action = {
+      label: "Installer puis lancer",
+      busy: `${check.deps.join(" et ")} install…`,
+      run: async () => {
+        for (const d of check.deps) await projectInstallDeps(p.id, d);
+      },
+    };
+  } else {
+    title = check.ports.length > 1 ? "Ports déjà pris" : "Port déjà pris";
+    body = (
+      <div className="flex flex-col gap-1">
+        {check.ports.map((x) => (
+          <span key={x.port}>
+            Port <b className="font-semibold text-text">{x.port}</b> ({x.service}) : {x.name}, PID {x.pid}
+          </span>
+        ))}
+        <span className="text-text-3 text-[12.5px] mt-1">Souvent XAMPP, Laragon ou un autre MySQL resté ouvert. Arrêter ces programmes ferme aussi leurs fenêtres.</span>
+      </div>
+    );
+    skipLabel = "Lancer quand même";
+    action = {
+      label: "Arrêter et lancer",
+      busy: "Arrêt…",
+      run: async () => {
+        for (const x of check.ports) await killPortOwner(x.port, x.pid);
+      },
+    };
+  }
+
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 anim-overlay" onClick={close}>
-      <div className="w-[440px] max-w-[92vw] flex flex-col gap-4 p-5 rounded-[12px] border border-border bg-sidebar" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 anim-overlay" onClick={() => !busy && close()}>
+      <div className="w-[460px] max-w-[92vw] flex flex-col gap-4 p-5 rounded-[12px] border border-border bg-sidebar" onClick={(e) => e.stopPropagation()}>
         <div>
-          <h2 className="font-semibold text-[16px]">{p.name} n'est pas à jour</h2>
-          <p className="text-[13px] text-text-2 mt-1">
-            Le dépôt distant a {behind} commit{behind > 1 ? "s" : ""} que tu n'as pas encore récupéré{behind > 1 ? "s" : ""}.
-          </p>
+          <h2 className="font-semibold text-[16px]">{title}</h2>
+          <div className="text-[13px] text-text-2 mt-1">{body}</div>
         </div>
         <div className="flex justify-end gap-2">
-          <button className={btn} onClick={close}>
+          <button className={btn} disabled={!!busy} onClick={close}>
             Annuler
           </button>
-          <button className={btn} disabled={busy} onClick={go(false)}>
-            Lancer sans pull
+          <button className={btn} disabled={!!busy} onClick={go}>
+            {skipLabel}
           </button>
-          <button className={primary} disabled={busy} onClick={go(true)}>
-            {busy ? "Pull…" : "Pull puis lancer"}
+          <button className={primary} disabled={!!busy} onClick={act(action.busy, action.run)}>
+            {busy ?? action.label}
           </button>
         </div>
       </div>
