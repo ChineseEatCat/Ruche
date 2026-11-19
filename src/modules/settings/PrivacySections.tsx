@@ -35,29 +35,23 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
 
 export function LockSection() {
   const lock = useApp((s) => s.lock);
-  const [status, setStatus] = useState<{ hello: boolean; pin: boolean } | null>(null);
+  const [status, setStatus] = useState<{ pin: boolean } | null>(null);
   const [pin, setPin] = useState("");
   const reload = () => lockStatus().then(setStatus, () => {});
   useEffect(() => {
     reload();
   }, []);
   const set = (patch: Partial<typeof lock>) => setState((s) => ({ lock: { ...s.lock, ...patch } }));
-  const canLock = !!status && (status.hello || status.pin);
 
   return (
     <Section title="Verrouillage">
       <Row
         label="Verrouiller les sections sensibles"
-        hint={
-          status?.hello
-            ? "Déverrouillage par Windows Hello (visage, empreinte ou code PIN de Windows)."
-            : "Windows Hello n'est pas configuré sur ce PC : définis un code ci-dessous."
-        }
+        hint="Déverrouillage par le mot de passe de ton compte Windows, ou par le code de Ruche ci-dessous."
       >
         <button
           role="switch"
           aria-checked={lock.enabled}
-          disabled={!canLock && !lock.enabled}
           onClick={() => setState((s) => ({ lock: { ...s.lock, enabled: !s.lock.enabled }, unlocked: true }))}
           className={`w-10 h-[22px] rounded-full p-0.5 transition-colors disabled:opacity-40 ${lock.enabled ? "bg-accent" : "bg-border"}`}
         >
@@ -90,7 +84,7 @@ export function LockSection() {
           ))}
         </select>
       </Row>
-      <Row label="Code de Ruche" hint={status?.pin ? "Un code est défini (rangé dans le Gestionnaire d'identification Windows)." : "4 à 12 chiffres, utile sans Windows Hello."}>
+      <Row label="Code de Ruche" hint={status?.pin ? "Un code est défini (rangé dans le Gestionnaire d'identification Windows)." : "4 à 12 chiffres, plus rapide que le mot de passe Windows."}>
         <form
           className="flex gap-2"
           onSubmit={(e) => {

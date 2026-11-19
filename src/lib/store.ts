@@ -129,7 +129,7 @@ export interface Data {
   agendaEvents: AgendaEvent[];
   /** Ajouts faits une seule fois aux données existantes (ex. catégorie Figma). */
   seeds: string[];
-  /** Verrouillage des sections sensibles (Windows Hello ou code de Ruche). */
+  /** Verrouillage des sections sensibles (mot de passe Windows ou code de Ruche). */
   lock: { enabled: boolean; sections: string[]; minutes: number };
   /** Avant de fermer : rappeler les projets avec du travail non commité ou non poussé. */
   closeCheck: boolean;

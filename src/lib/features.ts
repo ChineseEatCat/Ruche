@@ -41,8 +41,8 @@ export async function restore(id: string) {
 
 // ---------- Verrouillage ----------
 
-export const lockStatus = () => invoke<{ hello: boolean; pin: boolean }>("lock_status");
-export const lockHello = () => invoke<boolean>("lock_hello");
+export const lockStatus = () => invoke<{ pin: boolean }>("lock_status");
+export const lockWindows = () => invoke<boolean>("lock_windows");
 export const lockSetPin = (pin: string | null) => invoke<void>("lock_set_pin", { pin });
 export const lockCheckPin = (pin: string) => invoke<boolean>("lock_check_pin", { pin });
 

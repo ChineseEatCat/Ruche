@@ -173,7 +173,7 @@ pub fn run() {
             trash::trash_restore,
             trash::trash_delete,
             lock::lock_status,
-            lock::lock_hello,
+            lock::lock_windows,
             lock::lock_set_pin,
             lock::lock_check_pin,
             stats::stats_stop,
