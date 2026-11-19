@@ -101,11 +101,12 @@ mod tests {
     #[test]
     fn accepts_signed_installer() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../release");
-        let Some(sig) = std::fs::read_dir(&dir).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.to_string_lossy().ends_with("-setup.exe.sig")) else { return };
-        let mut exe = std::fs::read(sig.with_extension("")).unwrap();
-        let sig = std::fs::read_to_string(sig).unwrap();
-        super::verify(&exe, &sig).unwrap();
-        exe[0] ^= 1;
-        assert!(super::verify(&exe, &sig).is_err());
+        for sig in std::fs::read_dir(&dir).ok().into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.to_string_lossy().ends_with("-setup.exe.sig")) {
+            let mut exe = std::fs::read(sig.with_extension("")).unwrap();
+            let sig = std::fs::read_to_string(sig).unwrap();
+            super::verify(&exe, &sig).unwrap();
+            exe[0] ^= 1;
+            assert!(super::verify(&exe, &sig).is_err());
+        }
     }
 }
