@@ -1,0 +1,951 @@
+//! Projets (§6.12) : un dossier relié en quelques clics, puis tout ouvrir d'un coup
+//! (services nécessaires, éditeur, URL locale).
+//!
+//! Sécurité (§9) : `projects.json` n'est écrit que par Rust. Le dossier vient du sélecteur natif,
+//! l'éditeur d'une liste d'exécutables détectés ici, les services de `services.json`. Le frontend ne
+//! donne que des ids, un nom, une URL http(s) et des ids de profil.
+
+use std::fs;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use crate::{node, services};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    /// `symfony`, `laravel`, `php`, `node`, `rust`, `python`, `java` ou `other`.
+    pub kind: String,
+    /// Id de `EDITORS`.
+    pub editor: Option<String>,
+    /// Ids de `services.json` à démarrer au lancement.
+    pub services: Vec<String>,
+    pub local_url: Option<String>,
+    /// Script de `package.json` lancé par « Lancer le projet » (`npm run <script>`).
+    #[serde(default)]
+    pub npm_script: Option<String>,
+    /// Scripts npm lancés en plus, en parallèle (ex. `server` pour le partage de Merise Studio).
+    #[serde(default)]
+    pub extra_scripts: Vec<String>,
+    /// Version de Node.js choisie pour ce projet ; sinon celle demandée par .nvmrc / package.json.
+    #[serde(default)]
+    pub node_version: Option<String>,
+    /// php.exe choisi pour ce projet (une des installations détectées) ; sinon celui du service PHP.
+    #[serde(default)]
+    pub php: Option<String>,
+    /// Adresse locale servie par Apache (`mon-projet.test` ou `.local`).
+    #[serde(default)]
+    pub host: Option<String>,
+    /// Connexion du module Databases liée au projet.
+    #[serde(default)]
+    pub database: Option<String>,
+    /// Conteneurs Docker (noms) démarrés au lancement du projet.
+    #[serde(default)]
+    pub containers: Vec<String>,
+    pub profile_ids: Vec<String>,
+    /// Dernier lancement (secondes Unix), pour « Projets récents ».
+    pub last_opened: Option<u64>,
+    /// Liens rapides : maquette, tableau de tâches, doc, serveur de recette…
+    #[serde(default)]
+    pub links: Vec<Link>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Link {
+    pub name: String,
+    pub url: String,
+}
+
+/// Remplace les liens rapides du projet (http ou https uniquement, 30 au plus).
+#[tauri::command(async)]
+pub fn project_set_links(app: AppHandle, id: String, links: Vec<Link>) -> Result<Project, String> {
+    if links.len() > 30 {
+        return Err("30 liens au plus".into());
+    }
+    for l in &links {
+        let ok_url = (l.url.starts_with("https://") || l.url.starts_with("http://")) && l.url.len() <= 500 && !l.url.contains(char::is_whitespace);
+        if !ok_url {
+            return Err(format!("adresse invalide : {}", l.url));
+        }
+        if l.name.trim().is_empty() || l.name.len() > 60 {
+            return Err("nom de lien vide ou trop long".into());
+        }
+    }
+    let mut projects = load(&app)?;
+    let p = projects.iter_mut().find(|p| p.id == id).ok_or("projet inconnu")?;
+    p.links = links.into_iter().map(|l| Link { name: l.name.trim().into(), url: l.url }).collect();
+    let p = p.clone();
+    save(&app, &projects)?;
+    Ok(p)
+}
+
+// ---------- projects.json ----------
+
+fn file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("projects.json"))
+}
+
+pub(crate) fn load(app: &AppHandle) -> Result<Vec<Project>, String> {
+    match fs::read_to_string(file(app)?) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+fn save(app: &AppHandle, projects: &[Project]) -> Result<(), String> {
+    let f = file(app)?;
+    fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(f, serde_json::to_string_pretty(projects).unwrap()).map_err(|e| e.to_string())
+}
+
+/// Relie une connexion du module Databases au projet.
+pub(crate) fn set_database(app: &AppHandle, id: &str, database: &str) -> Result<(), String> {
+    let mut projects = load(app)?;
+    projects.iter_mut().find(|p| p.id == id).ok_or("projet inconnu")?.database = Some(database.into());
+    save(app, &projects)
+}
+
+pub(crate) fn find(app: &AppHandle, id: &str) -> Result<Project, String> {
+    load(app)?.into_iter().find(|p| p.id == id).ok_or_else(|| "projet inconnu".into())
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+// ---------- Détection ----------
+
+/// Type de projet d'après ses fichiers.
+fn detect_kind(dir: &Path) -> String {
+    let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
+    let has = |f: &str| dir.join(f).exists();
+    let kind = if has("composer.json") {
+        let composer = read("composer.json");
+        if composer.contains("\"laravel/framework\"") {
+            "laravel"
+        } else if composer.contains("\"symfony/framework-bundle\"") {
+            "symfony"
+        } else {
+            "php"
+        }
+    } else if has("package.json") {
+        "node"
+    } else if has("Cargo.toml") {
+        "rust"
+    } else if has("pyproject.toml") || has("requirements.txt") {
+        "python"
+    } else if has("pom.xml") || has("build.gradle") || has("build.gradle.kts") {
+        "java"
+    } else if fs::read_dir(dir).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x == "php")) {
+        "php"
+    } else {
+        "other"
+    };
+    kind.into()
+}
+
+fn is_php(kind: &str) -> bool {
+    matches!(kind, "php" | "symfony" | "laravel")
+}
+
+/// `C:\wamp64\www\site\` → `http://localhost/site` (+ `/public` pour Symfony / Laravel).
+fn local_url_for(dir: &Path, kind: &str, apache_port: u16) -> Option<String> {
+    let rel = services::web_roots().into_iter().find_map(|root| dir.strip_prefix(&root).ok().map(Path::to_path_buf))?;
+    let mut url = String::from("http://localhost");
+    if apache_port != 80 {
+        url += &format!(":{apache_port}");
+    }
+    for part in rel.components() {
+        url += "/";
+        url += &part.as_os_str().to_string_lossy().replace(' ', "%20");
+    }
+    if matches!(kind, "symfony" | "laravel") && dir.join("public").is_dir() {
+        url += "/public";
+    }
+    Some(url)
+}
+
+/// Scripts de `package.json`.
+fn npm_scripts(dir: &Path) -> Vec<String> {
+    fs::read_to_string(dir.join("package.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("scripts")?.as_object().map(|o| o.keys().cloned().collect()))
+        .unwrap_or_default()
+}
+
+/// Nom passé à `cmd /K npm run` : caractères sûrs seulement (pas de `&`, `|`, guillemets…).
+fn valid_script(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || ":_.-".contains(c))
+}
+
+/// Port d'une URL locale (`http://localhost:5173/` → 5173), pour attendre que le serveur réponde.
+fn local_port(url: &str) -> Option<u16> {
+    let host = url.split("://").nth(1)?.split('/').next()?;
+    let (name, port) = match host.rsplit_once(':') {
+        Some((h, p)) => (h, p.parse().ok()?),
+        None => (host, if url.starts_with("https") { 443 } else { 80 }),
+    };
+    matches!(name, "localhost" | "127.0.0.1").then_some(port)
+}
+
+// ---------- Éditeurs ----------
+
+/// (id, nom, motifs sous une variable d'environnement). Le plus récent trouvé est utilisé.
+const EDITORS: &[(&str, &str, &[(&str, &str)])] = &[
+    ("vscode", "VS Code", &[("LOCALAPPDATA", r"Programs\Microsoft VS Code\Code.exe"), ("ProgramFiles", r"Microsoft VS Code\Code.exe")]),
+    ("phpstorm", "PhpStorm", &[("LOCALAPPDATA", r"Programs\PhpStorm*\bin\phpstorm64.exe"), ("ProgramFiles", r"JetBrains\PhpStorm*\bin\phpstorm64.exe")]),
+    ("idea", "IntelliJ IDEA", &[("LOCALAPPDATA", r"Programs\IntelliJ IDEA*\bin\idea64.exe"), ("ProgramFiles", r"JetBrains\IntelliJ IDEA*\bin\idea64.exe")]),
+    ("webstorm", "WebStorm", &[("LOCALAPPDATA", r"Programs\WebStorm*\bin\webstorm64.exe"), ("ProgramFiles", r"JetBrains\WebStorm*\bin\webstorm64.exe")]),
+];
+
+fn editor_exe(id: &str) -> Option<PathBuf> {
+    let (_, _, patterns) = EDITORS.iter().find(|e| e.0 == id)?;
+    let mut found: Vec<(PathBuf, String)> = patterns
+        .iter()
+        .filter_map(|(var, pat)| std::env::var(var).ok().map(|base| services::glob(Path::new(&base), pat)))
+        .flatten()
+        .collect();
+    found.sort_by_key(|(_, v)| services::version_key(v));
+    found.pop().map(|(p, _)| p)
+}
+
+#[derive(Serialize)]
+pub struct Editor {
+    id: &'static str,
+    name: &'static str,
+}
+
+/// Éditeurs installés sur le PC.
+#[tauri::command(async)]
+pub fn project_editors() -> Vec<Editor> {
+    EDITORS.iter().filter(|e| editor_exe(e.0).is_some()).map(|e| Editor { id: e.0, name: e.1 }).collect()
+}
+
+fn default_editor(kind: &str) -> Option<String> {
+    let order: &[&str] = if is_php(kind) { &["phpstorm", "vscode", "idea"] } else if kind == "java" { &["idea", "vscode"] } else { &["vscode", "webstorm", "idea", "phpstorm"] };
+    order.iter().find(|id| editor_exe(id).is_some()).map(|id| id.to_string())
+}
+
+// ---------- Git ----------
+
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(dir).args(args).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitInfo {
+    branch: String,
+    /// Fichiers modifiés, ajoutés ou non suivis.
+    changes: usize,
+    /// `[ahead 1, behind 2]` tel que donné par Git, ou vide.
+    tracking: String,
+    last_commit: Option<Commit>,
+    remote: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Commit {
+    hash: String,
+    subject: String,
+    author: String,
+    /// Secondes Unix.
+    time: u64,
+}
+
+/// `## main...origin/main [ahead 1]` → (`main`, `[ahead 1]`).
+fn parse_branch(line: &str) -> (String, String) {
+    let line = line.trim_start_matches("## ");
+    let line = line.strip_prefix("No commits yet on ").unwrap_or(line);
+    let (head, tracking) = match line.find(" [") {
+        Some(i) => (&line[..i], line[i + 1..].to_string()),
+        None => (line, String::new()),
+    };
+    (head.split("...").next().unwrap_or(head).to_string(), tracking)
+}
+
+/// Travail Git pas encore poussé : fichiers modifiés, commits en avance.
+#[derive(Serialize)]
+pub struct Pending {
+    id: String,
+    name: String,
+    changes: usize,
+    ahead: u32,
+}
+
+/// Nombre après `ahead ` dans `[ahead 2, behind 1]`.
+fn ahead_of(tracking: &str) -> u32 {
+    tracking.split("ahead ").nth(1).map(|t| t.chars().take_while(char::is_ascii_digit).collect::<String>()).and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+/// Projets (tous profils) avec des modifications non commitées ou des commits non poussés : rappel avant de fermer Ruche.
+#[tauri::command(async)]
+pub fn projects_pending(app: AppHandle) -> Result<Vec<Pending>, String> {
+    let handles: Vec<_> = load(&app)?
+        .into_iter()
+        .map(|p| {
+            std::thread::spawn(move || {
+                let g = git_info(Path::new(&p.path))?;
+                let ahead = ahead_of(&g.tracking);
+                (g.changes > 0 || ahead > 0).then(|| Pending { id: p.id, name: p.name, changes: g.changes, ahead })
+            })
+        })
+        .collect();
+    Ok(handles.into_iter().filter_map(|h| h.join().ok().flatten()).collect())
+}
+
+fn git_info(dir: &Path) -> Option<GitInfo> {
+    if !dir.join(".git").exists() {
+        return None;
+    }
+    let status = git(dir, &["status", "--porcelain=v1", "--branch"])?;
+    let mut lines = status.lines();
+    let (branch, tracking) = parse_branch(lines.next().unwrap_or_default());
+    let last_commit = git(dir, &["log", "-1", "--format=%h%x1f%s%x1f%an%x1f%ct"]).and_then(|l| {
+        let f: Vec<&str> = l.split('\u{1f}').collect();
+        (f.len() == 4).then(|| Commit { hash: f[0].into(), subject: f[1].into(), author: f[2].into(), time: f[3].parse().unwrap_or(0) })
+    });
+    Some(GitInfo { branch, changes: lines.filter(|l| !l.is_empty()).count(), tracking, last_commit, remote: git(dir, &["remote", "get-url", "origin"]) })
+}
+
+fn readme(dir: &Path) -> Option<String> {
+    let file = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.is_file() && p.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case("readme"))
+    })?;
+    let bytes = fs::read(file).ok()?;
+    // ponytail: 64 Ko affichés, un README plus long est tronqué
+    Some(String::from_utf8_lossy(&bytes[..bytes.len().min(64 * 1024)]).into_owned())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInfo {
+    exists: bool,
+    kind: String,
+    git: Option<GitInfo>,
+    readme: Option<String>,
+    /// Scripts npm disponibles.
+    scripts: Vec<String>,
+    /// Version de Node.js demandée et fichier qui la donne (.nvmrc, .node-version, package.json).
+    node_spec: Option<String>,
+    node_source: Option<String>,
+    /// Fichiers `.env*` à la racine du projet.
+    env_files: Vec<String>,
+}
+
+/// Infos en direct : type, Git, README.
+#[tauri::command(async)]
+pub fn project_inspect(app: AppHandle, id: String) -> Result<ProjectInfo, String> {
+    let p = find(&app, &id)?;
+    let dir = Path::new(&p.path);
+    if !dir.is_dir() {
+        return Ok(ProjectInfo { exists: false, kind: p.kind, git: None, readme: None, scripts: Vec::new(), node_spec: None, node_source: None, env_files: Vec::new() });
+    }
+    let spec = node::project_spec(dir);
+    Ok(ProjectInfo {
+        exists: true,
+        kind: detect_kind(dir),
+        git: git_info(dir),
+        readme: readme(dir),
+        scripts: npm_scripts(dir),
+        node_spec: spec.as_ref().map(|s| s.0.clone()),
+        node_source: spec.map(|s| s.1.to_string()),
+        env_files: env_files(dir),
+    })
+}
+
+// ---------- Fichiers .env (§11.3) ----------
+// Le contenu ne passe jamais par les logs, les notifications ni l'export de configuration.
+
+/// `.env`, `.env.local`, `.env.example`… : un nom de fichier seul, jamais un chemin.
+fn valid_env_name(n: &str) -> bool {
+    n.starts_with(".env") && n.len() <= 64 && !n.contains("..") && n.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+}
+
+fn env_files(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| valid_env_name(n))
+        .collect();
+    // .env d'abord, puis par nom
+    names.sort_by_key(|n| (n != ".env", n.clone()));
+    names
+}
+
+#[tauri::command(async)]
+pub fn project_env_read(app: AppHandle, id: String, name: String) -> Result<String, String> {
+    let p = find(&app, &id)?;
+    if !valid_env_name(&name) {
+        return Err("nom de fichier invalide".into());
+    }
+    let bytes = fs::read(Path::new(&p.path).join(&name)).map_err(|e| e.to_string())?;
+    if bytes.len() > 1_000_000 {
+        return Err("fichier trop gros".into());
+    }
+    String::from_utf8(bytes).map_err(|_| "fichier dans un encodage autre que UTF-8".into())
+}
+
+// ---------- Logs des fichiers du projet ----------
+
+/// Dossiers de logs courants : Laravel, Symfony, et génériques.
+const LOG_DIRS: [&str; 4] = ["storage/logs", "var/log", "logs", "log"];
+
+/// Fichiers `*.log` du projet (chemins relatifs avec `/`), du plus récent au plus ancien.
+fn log_files(dir: &Path) -> Vec<String> {
+    let mut files: Vec<(SystemTime, String)> = LOG_DIRS
+        .iter()
+        .flat_map(|d| fs::read_dir(dir.join(d)).into_iter().flatten().flatten().map(move |e| (d, e)))
+        .filter(|(_, e)| e.file_type().is_ok_and(|t| t.is_file()) && e.file_name().to_string_lossy().ends_with(".log"))
+        .map(|(d, e)| (e.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH), format!("{d}/{}", e.file_name().to_string_lossy())))
+        .collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.into_iter().map(|f| f.1).collect()
+}
+
+#[tauri::command(async)]
+pub fn project_logs(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    Ok(log_files(Path::new(&find(&app, &id)?.path)))
+}
+
+#[derive(Serialize)]
+pub struct LogChunk {
+    text: String,
+    /// Taille du fichier : position du prochain appel.
+    size: u64,
+    /// Lecture repartie de la fin (premier appel, fichier vidé ou remplacé) : remplacer l'affichage.
+    reset: bool,
+}
+
+/// Suite d'un fichier de logs depuis `from` ; sans `from`, ses 64 derniers Ko. Fichiers détectés uniquement.
+#[tauri::command(async)]
+pub fn project_log_tail(app: AppHandle, id: String, file: String, from: Option<u64>) -> Result<LogChunk, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const TAIL: u64 = 64 * 1024;
+    let dir = PathBuf::from(find(&app, &id)?.path);
+    if !log_files(&dir).contains(&file) {
+        return Err("fichier de logs inconnu".into());
+    }
+    let mut f = fs::File::open(dir.join(&file)).map_err(|e| e.to_string())?;
+    let size = f.metadata().map_err(|e| e.to_string())?.len();
+    let reset = from.is_none_or(|x| x > size || size - x > 4 * TAIL);
+    let start = if reset { size.saturating_sub(TAIL) } else { from.unwrap_or(0) };
+    f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    f.take(size - start).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    // Reprise au milieu du fichier : la première ligne est coupée
+    if reset && start > 0 {
+        text = text.split_once('\n').map(|x| x.1.to_string()).unwrap_or_default();
+    }
+    Ok(LogChunk { text, size, reset })
+}
+
+/// Écrit (ou crée) un fichier `.env*` à la racine du projet.
+#[tauri::command(async)]
+pub fn project_env_write(app: AppHandle, id: String, name: String, content: String) -> Result<(), String> {
+    let p = find(&app, &id)?;
+    if !valid_env_name(&name) || content.len() > 1_000_000 {
+        return Err("nom de fichier ou contenu invalide".into());
+    }
+    fs::write(Path::new(&p.path).join(&name), content).map_err(|e| e.to_string())
+}
+
+// ---------- Commandes ----------
+
+#[tauri::command(async)]
+pub fn projects_list(app: AppHandle) -> Result<Vec<Project>, String> {
+    load(&app)
+}
+
+/// Choix du dossier dans le sélecteur natif. Un dossier déjà relié est rattaché au profil.
+#[tauri::command(async)]
+pub fn project_add(app: AppHandle, profile_id: String) -> Result<Option<Project>, String> {
+    let Some(picked) = app.dialog().file().set_title("Dossier du projet").blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let dir = picked.into_path().map_err(|e| e.to_string())?;
+    add_dir(&app, profile_id, &dir).map(Some)
+}
+
+/// `owner/repo` GitHub : lettres, chiffres, `.`, `-`, `_` (rien qu'un shell ou git puisse interpréter).
+fn valid_repo(full: &str) -> bool {
+    let mut parts = full.split('/');
+    let ok = |p: Option<&str>| p.is_some_and(|p| !p.is_empty() && p.len() <= 100 && !p.starts_with(['.', '-']) && p.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)));
+    ok(parts.next()) && ok(parts.next()) && parts.next().is_none()
+}
+
+/// `owner/repo` d'une adresse de dépôt GitHub (https ou ssh).
+fn github_name(remote: &str) -> Option<String> {
+    let rest = remote.strip_prefix("https://github.com/").or_else(|| remote.strip_prefix("git@github.com:"))?;
+    let name = rest.trim_end_matches('/').trim_end_matches(".git");
+    valid_repo(name).then(|| name.to_string())
+}
+
+/// Dépôts GitHub des projets reliés : (`owner/repo` en minuscules, id du projet).
+#[tauri::command(async)]
+pub fn projects_github(app: AppHandle) -> Result<Vec<(String, String)>, String> {
+    Ok(load(&app)?
+        .into_iter()
+        .filter_map(|p| Some((github_name(&git(Path::new(&p.path), &["remote", "get-url", "origin"])?)?.to_lowercase(), p.id)))
+        .collect())
+}
+
+/// Clone un dépôt GitHub dans un dossier choisi, puis le relie comme projet.
+/// Dépôt privé : l'authentification passe par le Gestionnaire d'identifiants Git (fenêtre de connexion de Git).
+#[tauri::command(async)]
+pub fn project_clone(app: AppHandle, profile_id: String, repo: String) -> Result<Option<Project>, String> {
+    if !valid_repo(&repo) {
+        return Err("nom de dépôt invalide".into());
+    }
+    let Some(picked) = app.dialog().file().set_title("Dossier où cloner le dépôt").blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let parent = picked.into_path().map_err(|e| e.to_string())?;
+    let dir = parent.join(repo.split('/').nth(1).unwrap_or(&repo));
+    if dir.exists() {
+        return Err(format!("{} existe déjà", dir.display()));
+    }
+    let out = Command::new("git")
+        .args(["clone", &format!("https://github.com/{repo}.git")])
+        .arg(&dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("git introuvable : {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("git clone : {}", err.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("échec")));
+    }
+    add_dir(&app, profile_id, &dir).map(Some)
+}
+
+/// Relie un dossier comme projet (ou le rattache au profil s'il l'est déjà).
+pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result<Project, String> {
+    let app = app.clone();
+    let path = dir.to_string_lossy().to_string();
+    let mut projects = load(&app)?;
+    if let Some(p) = projects.iter_mut().find(|p| p.path.eq_ignore_ascii_case(&path)) {
+        if !p.profile_ids.contains(&profile_id) {
+            p.profile_ids.push(profile_id);
+        }
+        let p = p.clone();
+        save(&app, &projects)?;
+        return Ok(p);
+    }
+
+    let kind = detect_kind(dir);
+    let config = services::load_config(&app)?;
+    let apache_port = config.services.iter().find(|s| s.kind == "apache").map_or(80, |s| s.port);
+    let local_url = local_url_for(dir, &kind, apache_port);
+    // Projet PHP dans www / htdocs : Apache + la base configurée
+    let wanted: &[&str] = if local_url.is_some() && is_php(&kind) { &["apache", "mysql", "mariadb"] } else { &[] };
+    // Projet Node : `npm run dev` (ou `start`) au lancement
+    let scripts = npm_scripts(dir);
+    let npm_script = if kind == "node" { ["dev", "start"].into_iter().find(|s| scripts.iter().any(|x| x == s)).map(String::from) } else { None };
+    let services = config.services.iter().filter(|s| wanted.contains(&s.id.as_str())).map(|s| s.id.clone()).take(2).collect();
+    let project = Project {
+        id: format!("{:x}", now() * 1000 + projects.len() as u64),
+        name: dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone()),
+        path,
+        editor: default_editor(&kind),
+        kind,
+        services,
+        local_url,
+        npm_script,
+        extra_scripts: Vec::new(),
+        node_version: None,
+        php: None,
+        host: None,
+        database: None,
+        containers: Vec::new(),
+        profile_ids: vec![profile_id],
+        last_opened: None,
+        links: Vec::new(),
+    };
+    projects.push(project.clone());
+    save(&app, &projects)?;
+    Ok(project)
+}
+
+/// Fiche projet : champs modifiables, tous validés ici.
+#[tauri::command(async)]
+pub fn project_update(
+    app: AppHandle,
+    id: String,
+    name: String,
+    editor: Option<String>,
+    services: Vec<String>,
+    local_url: Option<String>,
+    npm_script: Option<String>,
+    extra_scripts: Vec<String>,
+    node_version: Option<String>,
+    php: Option<String>,
+    host: Option<String>,
+    database: Option<String>,
+    containers: Vec<String>,
+    profile_ids: Vec<String>,
+) -> Result<Vec<Project>, String> {
+    let name = name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 80 {
+        return Err("nom invalide".into());
+    }
+    if editor.as_deref().is_some_and(|e| !EDITORS.iter().any(|x| x.0 == e)) {
+        return Err("éditeur inconnu".into());
+    }
+    let known = services::load_config(&app)?.services;
+    if services.iter().any(|s| !known.iter().any(|k| &k.id == s)) {
+        return Err("service inconnu".into());
+    }
+    let local_url = local_url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty());
+    if local_url.as_deref().is_some_and(|u| !(u.starts_with("http://") || u.starts_with("https://")) || u.len() > 500) {
+        return Err("l'URL locale doit commencer par http:// ou https://".into());
+    }
+    if profile_ids.is_empty() {
+        return Err("le projet doit rester dans au moins un profil".into());
+    }
+    let host = host.map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty());
+    if host.as_deref().is_some_and(|h| !crate::vhosts::valid_host(h)) {
+        return Err("adresse invalide : lettres, chiffres et tirets, terminée par .test ou .local".into());
+    }
+    let mut projects = load(&app)?;
+    if host.is_some() && projects.iter().any(|x| x.id != id && x.host == host) {
+        return Err("adresse déjà utilisée par un autre projet".into());
+    }
+    let p = projects.iter_mut().find(|p| p.id == id).ok_or("projet inconnu")?;
+    if npm_script.as_deref().is_some_and(|s| !valid_script(s) || !npm_scripts(Path::new(&p.path)).iter().any(|x| x == s)) {
+        return Err("script npm inconnu".into());
+    }
+    if extra_scripts.iter().any(|s| !valid_script(s) || Some(s) == npm_script.as_ref() || !npm_scripts(Path::new(&p.path)).contains(s)) {
+        return Err("script npm supplémentaire inconnu".into());
+    }
+    if node_version.as_deref().is_some_and(|v| !node::installs().iter().any(|i| i.version == v)) {
+        return Err("version de Node.js non installée".into());
+    }
+    if php.as_deref().is_some_and(|b| !services::installs("php").iter().any(|i| i.binary == b)) {
+        return Err("version de PHP introuvable".into());
+    }
+    if database.as_deref().is_some_and(|d| !crate::databases::load(&app).unwrap_or_default().iter().any(|c| c.id == d)) {
+        return Err("connexion inconnue".into());
+    }
+    if containers.iter().any(|c| c.is_empty() || c.len() > 128 || !c.chars().all(|x| x.is_ascii_alphanumeric() || "_.-".contains(x))) {
+        return Err("nom de conteneur invalide".into());
+    }
+    p.containers = containers;
+    p.database = database;
+    p.npm_script = npm_script;
+    p.extra_scripts = extra_scripts;
+    p.node_version = node_version;
+    p.php = php;
+    p.host = host;
+    p.name = name;
+    p.editor = editor;
+    p.services = services;
+    p.local_url = local_url;
+    p.profile_ids = profile_ids;
+    save(&app, &projects)?;
+    Ok(projects)
+}
+
+/// Retire le projet de Ruche (le dossier n'est pas touché).
+#[tauri::command(async)]
+pub fn project_remove(app: AppHandle, id: String) -> Result<Vec<Project>, String> {
+    let mut projects = load(&app)?;
+    // Corbeille : le projet n'est que délié (son dossier reste), restaurable 30 jours
+    if let Some(p) = projects.iter().find(|p| p.id == id) {
+        crate::trash::put(&app, "project", &p.name, serde_json::to_value(p).map_err(|e| e.to_string())?)?;
+    }
+    projects.retain(|p| p.id != id);
+    save(&app, &projects)?;
+    Ok(projects)
+}
+
+/// Remet un projet sorti de la corbeille (ignoré si un projet du même id ou dossier existe déjà).
+pub(crate) fn restore(app: &AppHandle, data: serde_json::Value) -> Result<(), String> {
+    let p: Project = serde_json::from_value(data).map_err(|e| e.to_string())?;
+    let mut projects = load(app)?;
+    if !projects.iter().any(|x| x.id == p.id || x.path.eq_ignore_ascii_case(&p.path)) {
+        projects.push(p);
+        save(app, &projects)?;
+    }
+    Ok(())
+}
+
+fn open_editor(p: &Project) -> Result<(), String> {
+    let id = p.editor.as_deref().ok_or("aucun éditeur choisi")?;
+    let exe = editor_exe(id).ok_or("éditeur introuvable sur ce PC")?;
+    Command::new(exe).arg(&p.path).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn project_open_editor(app: AppHandle, id: String) -> Result<(), String> {
+    open_editor(&find(&app, &id)?)
+}
+
+/// Ouvre le dossier dans l'Explorateur.
+#[tauri::command(async)]
+pub fn project_open_folder(app: AppHandle, id: String) -> Result<(), String> {
+    let p = find(&app, &id)?;
+    app.opener().open_path(&p.path, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// PATH avec les versions de PHP et de Node.js du projet en premier (terminal, npm, composer, artisan).
+pub(crate) fn tools_path(p: &Project) -> Option<std::ffi::OsString> {
+    let first: Vec<PathBuf> = [php_for(p).and_then(|b| b.parent().map(Path::to_path_buf)), node_for(p).map(|i| i.dir)].into_iter().flatten().collect();
+    if first.is_empty() {
+        return None;
+    }
+    let rest = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(first.into_iter().chain(std::env::split_paths(&rest))).ok()
+}
+
+/// php.exe choisi pour le projet, s'il existe encore.
+fn php_for(p: &Project) -> Option<PathBuf> {
+    p.php.as_deref().map(PathBuf::from).filter(|b| b.is_file())
+}
+
+/// Version de Node.js du projet, parmi celles installées.
+
+fn node_for(p: &Project) -> Option<node::NodeInstall> {
+    let spec = node::project_spec(Path::new(&p.path));
+    node::resolve(&node::installs(), spec.as_ref().map(|s| s.0.as_str()), p.node_version.as_deref())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NodeCheck {
+    spec: Option<String>,
+    source: Option<String>,
+    /// Version qui sera utilisée ; absente = demander à l'utilisateur.
+    resolved: Option<node::NodeInstall>,
+    installed: Vec<node::NodeInstall>,
+    /// Version à proposer au téléchargement.
+    candidate: Option<String>,
+}
+
+/// Avant « Lancer le projet » (script npm) : la version de Node.js à utiliser est-elle installée ?
+#[tauri::command(async)]
+pub fn project_node(app: AppHandle, id: String) -> Result<NodeCheck, String> {
+    let p = find(&app, &id)?;
+    let spec = node::project_spec(Path::new(&p.path));
+    let installed = node::installs();
+    let resolved = node::resolve(&installed, spec.as_ref().map(|s| s.0.as_str()), p.node_version.as_deref());
+    let candidate = if resolved.is_none() { node::candidate(spec.as_ref().map(|s| s.0.as_str())) } else { None };
+    Ok(NodeCheck { spec: spec.as_ref().map(|s| s.0.clone()), source: spec.map(|s| s.1.to_string()), resolved, installed, candidate })
+}
+
+/// Invite de commandes dans le dossier.
+#[tauri::command(async)]
+pub fn project_open_terminal(app: AppHandle, id: String) -> Result<(), String> {
+    let p = find(&app, &id)?;
+    let mut cmd = Command::new("cmd.exe");
+    cmd.current_dir(&p.path).creation_flags(CREATE_NEW_CONSOLE);
+    if let Some(path) = tools_path(&p) {
+        cmd.env("PATH", path);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Id du processus npm d'un projet dans le suivi des processus (statut, logs, arrêt).
+fn npm_id(p: &Project) -> String {
+    format!("project:{}", p.id)
+}
+
+/// `npm run <script>` sans fenêtre, suivi comme un service : logs dans Ruche, Arrêter / Redémarrer.
+/// Script principal (`project:<id>`) puis scripts supplémentaires (`project:<id>:<script>`).
+fn start_npm(app: &AppHandle, p: &Project) -> Result<(), String> {
+    if let Some(script) = &p.npm_script {
+        run_script(app, p, script, &npm_id(p))?;
+    }
+    for script in &p.extra_scripts {
+        run_script(app, p, script, &format!("{}:{script}", npm_id(p)))?;
+    }
+    Ok(())
+}
+
+/// Tous les processus npm du projet (principal et supplémentaires).
+fn stop_npm(app: &AppHandle, p: &Project) {
+    for id in services::running_ids(app).into_iter().filter(|i| *i == npm_id(p) || i.starts_with(&format!("{}:", npm_id(p)))) {
+        services::stop(app, &id);
+    }
+}
+
+fn run_script(app: &AppHandle, p: &Project, script: &str, id: &str) -> Result<(), String> {
+    if !valid_script(script) {
+        return Err("aucun script npm valide".into());
+    }
+    if services::is_running(app, id) {
+        return Ok(());
+    }
+    let mut cmd = Command::new("cmd.exe");
+    // Nom de script vérifié (lettres, chiffres, `:_.-`) : rien que cmd puisse interpréter
+    cmd.args(["/D", "/C", "npm", "run", script]).current_dir(&p.path).env("NO_COLOR", "1").env("FORCE_COLOR", "0");
+    if let Some(path) = tools_path(p) {
+        cmd.env("PATH", path);
+    }
+    let name = format!("{} (npm run {script})", p.name);
+    services::spawn_tracked(app, id, &name, cmd, serde_json::json!({ "module": "projects", "sub": p.id }))
+        .map_err(|e| format!("npm run {script} : {e}"))
+}
+
+#[tauri::command(async)]
+pub fn project_stop(app: AppHandle, id: String) -> Result<(), String> {
+    stop_npm(&app, &find(&app, &id)?);
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn project_restart(app: AppHandle, id: String) -> Result<(), String> {
+    let p = find(&app, &id)?;
+    stop_npm(&app, &p);
+    let start = Instant::now();
+    while services::is_running(&app, &npm_id(&p)) && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    start_npm(&app, &p)
+}
+
+/// « Lancer le projet » : services nécessaires, script npm (en arrière-plan), URL locale. Renvoie les problèmes rencontrés.
+#[tauri::command(async)]
+pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    let p = find(&app, &id)?;
+    let mut problems = Vec::new();
+    let config = services::load_config(&app)?;
+    let mut ports: Vec<u16> = config.services.iter().filter(|s| p.services.contains(&s.id)).map(|s| s.port).collect();
+    for c in &p.containers {
+        if let Err(e) = crate::docker::action(c, "start") {
+            problems.push(format!("Docker {c} : {e}"));
+        }
+    }
+    let php = php_for(&p);
+    for sid in &p.services {
+        // Le service PHP (php -S) tourne avec la version du projet
+        let is_php = config.services.iter().any(|s| &s.id == sid && s.kind == "php");
+        if let Err(e) = services::start(&app, sid, php.as_deref().filter(|_| is_php)) {
+            problems.push(format!("{sid} : {e}"));
+        }
+    }
+    if p.npm_script.is_some() || !p.extra_scripts.is_empty() {
+        if let Err(e) = start_npm(&app, &p) {
+            problems.push(e);
+        }
+    }
+    if let Some(url) = &p.local_url {
+        // Attendre que les services et le serveur de l'URL écoutent avant d'ouvrir la page (20 s au plus)
+        if !ports.is_empty() || p.npm_script.is_some() {
+            ports.extend(local_port(url));
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(20) && ports.iter().any(|&port| services::port_owner(port).is_none()) {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+        if let Err(e) = app.opener().open_url(url, None::<&str>) {
+            problems.push(format!("URL : {e}"));
+        }
+    }
+    let mut projects = load(&app)?;
+    if let Some(x) = projects.iter_mut().find(|x| x.id == id) {
+        x.last_opened = Some(now());
+    }
+    save(&app, &projects)?;
+    Ok(problems)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_names() {
+        assert!(valid_env_name(".env") && valid_env_name(".env.local") && valid_env_name(".env.test_1"));
+        assert!(!valid_env_name("env") && !valid_env_name(".env/../x") && !valid_env_name(r".env\x") && !valid_env_name(".env..x") && !valid_env_name("C:.env"));
+    }
+
+    #[test]
+    fn ahead_count() {
+        assert_eq!(ahead_of("[ahead 12, behind 1]"), 12);
+        assert_eq!(ahead_of("[behind 3]"), 0);
+        assert_eq!(ahead_of(""), 0);
+    }
+
+    #[test]
+    fn branch_line() {
+        assert_eq!(parse_branch("## main...origin/main [ahead 1]"), ("main".into(), "[ahead 1]".into()));
+        assert_eq!(parse_branch("## feature/x"), ("feature/x".into(), String::new()));
+        assert_eq!(parse_branch("## No commits yet on main"), ("main".into(), String::new()));
+    }
+
+    #[test]
+    fn ports_and_scripts() {
+        assert_eq!(local_port("http://localhost:5173/"), Some(5173));
+        assert_eq!(local_port("http://localhost/site"), Some(80));
+        assert_eq!(local_port("https://example.com"), None);
+        assert!(valid_script("dev:watch") && !valid_script("dev & calc") && !valid_script(""));
+    }
+
+    #[test]
+    fn github_remotes() {
+        assert_eq!(github_name("https://github.com/noann/ruche.git").as_deref(), Some("noann/ruche"));
+        assert_eq!(github_name("git@github.com:noann/my.repo.git").as_deref(), Some("noann/my.repo"));
+        assert_eq!(github_name("https://gitlab.com/noann/ruche"), None);
+        assert!(valid_repo("a-b/c_d.e") && !valid_repo("a/b/c") && !valid_repo("a/--upload-pack=x") && !valid_repo("a/b c") && !valid_repo("/b"));
+    }
+
+    #[test]
+    fn log_files_found() {
+        let dir = std::env::temp_dir().join(format!("ruche-logs-{}", std::process::id()));
+        fs::create_dir_all(dir.join("storage/logs")).unwrap();
+        fs::create_dir_all(dir.join("var/log")).unwrap();
+        fs::write(dir.join("storage/logs/laravel.log"), "a").unwrap();
+        fs::write(dir.join("var/log/dev.log"), "b").unwrap();
+        fs::write(dir.join("var/log/notes.txt"), "c").unwrap();
+        let mut found = log_files(&dir);
+        found.sort();
+        assert_eq!(found, ["storage/logs/laravel.log", "var/log/dev.log"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn kinds() {
+        let dir = std::env::temp_dir().join(format!("ruche-kind-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("composer.json"), r#"{"require":{"symfony/framework-bundle":"7.*"}}"#).unwrap();
+        assert_eq!(detect_kind(&dir), "symfony");
+        fs::remove_file(dir.join("composer.json")).unwrap();
+        fs::write(dir.join("package.json"), "{}").unwrap();
+        assert_eq!(detect_kind(&dir), "node");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Éditeurs réels : `cargo test -- --ignored --nocapture real_editors`
+    #[test]
+    #[ignore]
+    fn real_editors() {
+        for (id, ..) in EDITORS {
+            println!("{id}: {:?}", editor_exe(id));
+        }
+        let dir = Path::new(r"C:\wamp64\www\LaTaugeGestion");
+        let g = git_info(dir).unwrap();
+        println!("git: {} {} {:?} {:?} {:?}", g.branch, g.changes, g.tracking, g.last_commit.map(|c| c.subject), g.remote);
+        println!("kind: {} url: {:?}", detect_kind(dir), local_url_for(dir, &detect_kind(dir), 80));
+    }
+}

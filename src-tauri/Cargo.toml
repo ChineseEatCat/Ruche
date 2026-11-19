@@ -1,0 +1,76 @@
+[package]
+name = "ruche"
+version = "0.1.0"
+description = "Ruche"
+authors = ["noann"]
+edition = "2024"
+
+[lib]
+# Suffixe _lib : évite le conflit de nom entre lib et bin sous Windows
+name = "ruche_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["unstable", "tray-icon"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+tauri-plugin-store = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-global-shortcut = "2"
+png = "0.18"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-native-tls", "mysql", "mysql-rsa", "postgres", "sqlite-bundled"] }
+portable-pty = "0.9"
+futures-util = { version = "0.3.34", default-features = false }
+
+# Dev : compilation rapide de notre code, dépendances optimisées une seule fois
+[profile.dev]
+opt-level = 1
+# Numéros de ligne seulement : cache target/ bien plus petit, traces de pile toujours lisibles
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+# Release : version finale uniquement
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+
+# API Windows : raccourcis .lnk et icônes (même version que celle tirée par Tauri)
+[target.'cfg(windows)'.dependencies]
+# Déjà compilé par Tauri : pid du processus WebView2 de chaque page (statistiques mémoire)
+webview2-com = "0.39"
+# Déjà compilé par windows : attente de Windows Hello (verrouillage)
+windows-future = "0.3"
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Security_Credentials_UI",
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_WinRT",
+  "Win32_UI_Controls",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }

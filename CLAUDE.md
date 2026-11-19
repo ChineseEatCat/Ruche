@@ -1,0 +1,715 @@
+# Ruche — Cahier des charges
+
+> Ce fichier sert de référence à Claude Code pour développer l'application.
+> **Ruche** : une application qui regroupe plein de petites apps travaillant ensemble. Identifiant technique : `ruche` (identifier Tauri : `fr.noann.ruche`).
+> La maquette validée est `docs/maquette.html` (à ouvrir dans un navigateur) avec ses captures dans `docs/apercus/`.
+> Les images d'inspiration sont dans `docs/references/`.
+
+---
+
+## 1. Objectif
+
+Application de bureau **Windows**, installable, qui regroupe au même endroit tout ce dont un étudiant a besoin :
+
+1. **Applications intégrées** : Mail, Chat (Discord…), Drive, Notes, et d'autres à venir.
+2. **Espaces web intégrés** : des sites affichés *dans* l'application (Ynov…), avec leur session conservée.
+3. **Applications favorites** : lancer en un clic les logiciels installés sur le PC.
+4. **Environnement de dev** : services locaux (Apache, PHP, SQL…), projets reliés en quelques clics, explorateur de bases de données locales ou distantes.
+5. **Boîte à outils** : catalogue de logiciels utiles pour un étudiant en informatique.
+6. **Paramètres** : polices, thèmes, logo de l'application, avatar du compte.
+7. **Profils** École / Entreprise / Perso, **centre de notifications** commun, **accueil en blocs déplaçables**.
+
+L'application est **modulaire** : chaque module peut être activé ou désactivé dans les paramètres (voir 6.0).
+
+L'application doit rester **légère, rapide et peu gourmande** en mémoire.
+
+Utilisateur : étudiant en Bachelor Informatique (Ynov Campus), en alternance, issu d'un BTS SIO SLAM.
+
+---
+
+## 2. Stack technique
+
+| Élément | Choix |
+|---|---|
+| Framework desktop | **Tauri 2** (cœur Rust, rendu via WebView2 sur Windows) |
+| Backend | **Rust** (commandes Tauri) |
+| Frontend | **React + TypeScript + Vite** |
+| Style | **Tailwind CSS**, avec les tokens de la section 4 |
+| Icônes | **lucide-react** |
+| Police | **Inter** (paquet `@fontsource/inter`, embarquée localement, pas de CDN) |
+| Persistance | `tauri-plugin-store` (JSON dans le dossier de données de l'app) |
+| Cible | **Windows 10/11 uniquement** |
+
+Les sites intégrés nécessitent des **webviews enfants natives**. Ça passe par la feature Cargo `unstable` de Tauri :
+
+```toml
+tauri = { version = "2", features = ["unstable"] }
+```
+
+---
+
+## 3. Lancement et profils de compilation
+
+**Pendant le développement, lancer uniquement en mode dev :**
+
+```bash
+npm run tauri dev
+```
+
+- Ne pas lancer de build release pendant le développement : c'est long et inutile.
+- La release (`npm run tauri build`, installeur NSIS/MSI) se fera uniquement pour la version finale.
+
+Profils à mettre dans `src-tauri/Cargo.toml` :
+
+```toml
+# Dev : compilation rapide de notre code, dépendances optimisées une seule fois
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Release : version finale uniquement
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"
+```
+
+---
+
+## 4. Design system
+
+Inspirations :
+- **Notion** : barre latérale hiérarchique, sections repliables, sobriété.
+- **Frame.io** (l'application, pas le site web) : thème très sombre, cartes, accent violet.
+- **Le tableau de bord de `docs/references/`** : à copier pour la barre latérale, l'écriture et les badges.
+
+Ne reprendre **aucun logo ni aucune marque** de ces produits : seulement l'esprit visuel.
+
+### Couleurs (thème sombre par défaut)
+
+```css
+--bg:          #0a0a0b;  /* fond de la zone principale */
+--sidebar:     #0e0e10;  /* barre latérale */
+--surface:     #151517;  /* cartes, champs */
+--surface-2:   #1c1c1f;  /* survol de carte, onglet actif, élément actif */
+--hover:       #1a1a1d;  /* survol des éléments de liste */
+--border:      #232327;
+--text:        #ededef;  /* texte principal, presque blanc */
+--text-2:      #a1a1a8;  /* texte secondaire */
+--text-3:      #6b6b73;  /* libellés de section, métadonnées */
+--accent:      #7c6cff;  /* violet : bouton principal, indicateur actif */
+--accent-soft: rgba(124,108,255,.16);
+--red:         #e5484d;  /* badges de notification (compteurs) */
+--yellow:      #f5b83d;  /* favoris, badge « Gratuit étudiant », badge spécial */
+--green:       #3dd68c;  /* point de statut « connecté » */
+```
+
+### Typographie
+
+- Police : **Inter**, avec repli sur `Segoe UI`.
+- Éléments de la barre latérale : 14,5 px, graisse 500, couleur `--text`.
+- Libellés de section : 11 px, graisse 600, MAJUSCULES, `letter-spacing: .06em`, couleur `--text-3`.
+- Titre de page : 26 px, graisse 700, `letter-spacing: -.02em`.
+- Texte courant : 14 px.
+
+### Formes et espacements
+
+- Rayons : 7–8 px pour les éléments et boutons, 10 px pour les cartes.
+- Hauteur des éléments de la barre latérale : 38 px. Barre de titre : 52 px.
+- Bordures fines de 1 px `--border`. Pas d'ombres lourdes.
+
+### Composants
+
+- **Élément de barre latérale** : icône lucide 18 px + libellé + optionnellement un badge à droite, ou un chevron `>` s'il y a des sous-éléments.
+  - Actif : fond `--surface-2` et barre verticale violette de 3 px collée au bord gauche.
+- **Badges** :
+  - rouge plein avec chiffre blanc (notifications) ;
+  - jaune (spécial) ;
+  - gris sans fond (simple compteur).
+- **Fil d'Ariane** : `Section > Icône + Page courante`. La page courante est en blanc graisse 600, le reste en `--text-2`, avec des chevrons en `--text-3`.
+- **Recherche globale** : champ centré dans la barre de titre, avec l'indication `Ctrl K` à droite. Le raccourci `Ctrl+K` donne le focus au champ.
+- **Onglets de vue** (Liste / Grille, Favoris / Toutes) : boutons bordés, l'actif sur fond `--surface-2`.
+- **Bouton principal** : fond `--accent`, texte blanc, graisse 600.
+- **Carte** : fond `--surface`, bordure `--border`. Au survol : fond `--surface-2` et bordure un peu plus claire.
+
+---
+
+## 5. Structure de l'interface
+
+```
+┌───────────────┬──────────────────────────────────────────────────────┐
+│ [R] Ruche [◧] │ Fil d'Ariane   [ 🔍 Rechercher…   Ctrl K ]  🔔 ─ □ ✕ │ ← barre de titre perso (zone de déplacement)
+│               ├──────────────────────────────────────────────────────┤
+│ Accueil       │                                                      │
+│               │                                                      │
+│ INTÉGRÉES     │              Contenu de la vue active                │
+│ Mail     ✦1 >│        (ou webview native pour un espace web)        │
+│ Chat      16 >│                                                      │
+│ Drive      >  │                                                      │
+│ Notes      >  │                                                      │
+│               │                                                      │
+│ ESPACES       │                                                      │
+│ Ynov       >  │                                                      │
+│ + Nouvelle    │                                                      │
+│   catégorie   │                                                      │
+│               │                                                      │
+│ DÉVELOPPEMENT │                                                      │
+│ Services  ●2  │                                                      │
+│ Projets    >  │                                                      │
+│ Databases  >  │                                                      │
+│               │                                                      │
+│ APPLICATIONS  │                                                      │
+│ VS Code       │                                                      │
+│ PhpStorm      │                                                      │
+│ …             │                                                      │
+│ Toutes les    │                                                      │
+│ applications >│                                                      │
+│               │                                                      │
+│ OUTILS        │                                                      │
+│ Boîte à       │                                                      │
+│ outils     13 │                                                      │
+├───────────────┤                                                      │
+│ (N) @noann ☀⚙⏻│                                                      │
+└───────────────┴──────────────────────────────────────────────────────┘
+```
+
+- **Fenêtre sans décorations Windows** (`decorations: false`), avec une barre de titre personnalisée :
+  - `data-tauri-drag-region` sur la barre pour déplacer la fenêtre ;
+  - boutons réduire, agrandir et fermer à droite (le bouton fermer devient rouge `#c42b1c` au survol).
+- **Barre latérale** :
+  - largeur 260 px ;
+  - réductible à 64 px en mode icônes seules, via le bouton en haut ;
+  - l'état réduit/déplié est mémorisé.
+- **Pied de la barre latérale** : avatar, pseudo, bouton thème, paramètres, quitter.
+
+---
+
+## 6. Modules
+
+> La maquette `docs/maquette.html` date d'avant l'ajout des modules 6.7 à 6.14. Elle fait foi pour le **style**, pas pour la liste des modules : c'est la barre latérale de la section 5 qui fait foi.
+
+### 6.0 Système de modules
+
+- Chaque fonctionnalité (Mail, Chat, Drive, Notes, Services, Projets, Databases, Boîte à outils…) est un **module** indépendant.
+- Un module déclare :
+  - son identifiant, son nom, son icône ;
+  - sa section dans la barre latérale ;
+  - sa vue ;
+  - ses commandes Rust ;
+  - ses badges éventuels.
+- Les modules s'activent et se désactivent dans **Paramètres > Modules**. Un module désactivé disparaît de la barre latérale.
+- But : pouvoir ajouter plus tard les applications « pas encore décidées » sans toucher au reste.
+
+### 6.1 Accueil en blocs (validé)
+
+L'accueil est un **tableau de bord composé de blocs (widgets) déplaçables**, comme dans Notion.
+
+- En haut : titre « Bonjour {prénom} » et une phrase d'accroche.
+- **Chaque module peut fournir un ou plusieurs blocs**, déclarés dans son entrée du registre (6.0).
+- **Fonctions** :
+  - glisser-déposer pour réorganiser les blocs ;
+  - redimensionner (petit / moyen / large) ;
+  - masquer un bloc ;
+  - bouton « Ajouter un bloc » qui liste les blocs disponibles.
+- La disposition est **mémorisée par profil** (6.15).
+- Bibliothèque conseillée : `@dnd-kit` (léger) ou `react-grid-layout`.
+
+Blocs disponibles au départ (disposition par défaut dans cet ordre) :
+
+| Bloc | Module | Contenu |
+|---|---|---|
+| Applications favorites | Applications | Grille de cartes : icône réelle, nom, nom de l'exe, étoile, bouton « Lancer » au survol |
+| Espaces web | Espaces | Une carte par espace (icône, nom, adresse, badge, point de statut vert), puis une carte en pointillés « Nouvelle catégorie » |
+| Mails non lus | Mail | Nombre de non-lus par compte, clic pour ouvrir le compte |
+| Services | Services | Services en marche et arrêtés, boutons démarrer / arrêter |
+| Projets récents | Projets | Derniers projets ouverts, bouton « Lancer le projet » |
+| Notifications récentes | Notifications | Les 5 dernières notifications (6.16) |
+
+### 6.2 Espaces web et webviews (Ynov, et moteur commun de Mail, Chat, Drive)
+
+Un espace web est un site affiché **dans** l'application.
+
+- Chaque espace est une **webview enfant native** (`Window::add_child`, feature `unstable`). Elle est positionnée exactement sur la zone de contenu, sous la barre d'outils web.
+  - **Ne pas utiliser d'`<iframe>`** : Discord et beaucoup de sites refusent d'être intégrés en iframe.
+- **Barre d'outils web** :
+  - précédent, suivant, recharger ;
+  - adresse en lecture seule, avec un cadenas vert ;
+  - bouton « Ouvrir dans le navigateur ».
+- **Session conservée** : les cookies et la connexion survivent au redémarrage de l'app (dossier de données WebView2 persistant).
+- **Changement de vue** : dans une même section (Mail, Chat, Drive, une catégorie d'espaces, MCD), les webviews sont **masquées et affichées** (`hide()` / `show()`). En changeant de section, celles des autres sections sont **fermées** pour économiser la RAM (choix de l'utilisateur, 19/11/2026) ; la session reste dans leur dossier de données.
+- **Redimensionnement** : quand la fenêtre change de taille ou que la barre latérale se réduit, on recalcule la position et la taille des webviews.
+- **Badge Discord** : lire le titre de la page (ex. `(3) Discord`) pour afficher le nombre de non-lus dans la barre latérale.
+- **Icône d'un espace** : favicon du site si possible, sinon icône lucide.
+
+Espaces au départ (Discord est rangé dans le module Chat, 6.8, mais utilise le même moteur de webview) :
+
+| Espace | URL | Remarque |
+|---|---|---|
+| Discord | `https://discord.com/app` | badge de non-lus |
+| Ynov | `https://www.ynov.com` | sous-sites **ajoutés par l'utilisateur** : bouton « + » sous l'espace (nom + adresse), affichés en sous-éléments, en webview avec leur session. Valable pour tout espace web, pas seulement Ynov. |
+
+### 6.3 Catégories (à définir)
+
+- Un bouton **« Nouvelle catégorie »** existe dans la barre latérale (section Espaces) et sur l'accueil.
+- **Décidé : une catégorie est un groupe d'espaces web.**
+  - « Nouvelle catégorie » crée un dossier nommé (icône, couleur) dans la section Espaces.
+  - On y range des espaces web (ex. « Cours » : Moodle, Teams…).
+  - Un clic sur la catégorie affiche les cartes de ses espaces, comme Mail et Chat : rien n'est chargé avant le clic sur une carte.
+  - Les catégories dépendent du profil.
+
+### 6.4 Applications favorites (Windows)
+
+- **Détection des applications installées** : analyse des raccourcis `.lnk` du menu Démarrer, côté Rust :
+  - `%ProgramData%\Microsoft\Windows\Start Menu\Programs`
+  - `%AppData%\Microsoft\Windows\Start Menu\Programs`
+- Résoudre la cible de chaque `.lnk`, ignorer les désinstalleurs et les doublons.
+- **Ajout manuel** : bouton « Ajouter un .exe », qui ouvre un sélecteur de fichier (`tauri-plugin-dialog`).
+- **Icônes** : extraire l'icône réelle de l'exe, la mettre en cache en PNG dans le dossier de données de l'app.
+- **Lancement** : `ShellExecuteW` ou `std::process::Command`, sans bloquer l'interface.
+- **Favoris** : étoile pour ajouter ou retirer.
+  - Les favoris apparaissent dans la section **APPLICATIONS** de la barre latérale et sur l'accueil.
+  - Ordre modifiable par glisser-déposer (plus tard).
+- **Vue « Toutes les applications »** :
+  - onglets Favoris / Toutes ;
+  - bouton « Analyser le menu Démarrer » ;
+  - bouton « Ajouter un .exe ».
+
+### 6.5 Boîte à outils
+
+Catalogue de logiciels recommandés, avec une vue liste (par défaut) et une vue grille. Chaque ligne affiche : nom, description, catégorie, badge « Gratuit étudiant ». Un clic ouvre le site dans le navigateur.
+
+Données initiales :
+
+| Nom | Catégorie | Description | Gratuit étudiant | URL |
+|---|---|---|---|---|
+| Notion | Organisation | Notes, wiki perso, suivi des cours et de l'alternance. | oui | https://notion.so |
+| Obsidian | Organisation | Notes Markdown locales avec liens entre elles. | oui | https://obsidian.md |
+| Todoist | Organisation | Gestion des tâches et des deadlines. | non | https://todoist.com |
+| VS Code | Développement | Éditeur polyvalent avec beaucoup d'extensions. | oui | https://code.visualstudio.com |
+| JetBrains | Développement | IntelliJ, PhpStorm, WebStorm, DataGrip. | oui | https://jetbrains.com/student |
+| GitHub | Développement | Versionner ton code + Student Developer Pack. | oui | https://education.github.com/pack |
+| Docker | Développement | Environnements reproductibles. | oui | https://docker.com |
+| Postman | Développement | Tester des API. | oui | https://postman.com |
+| DBeaver | Développement | Client SQL universel. | oui | https://dbeaver.io |
+| Figma | Conception | Maquettes UI, gratuit pour les étudiants. | oui | https://figma.com |
+| draw.io | Conception | Schémas UML, MCD, architecture. | oui | https://draw.io |
+| Anki | Apprentissage | Flashcards à répétition espacée. | oui | https://apps.ankiweb.net |
+| Bitwarden | Utilitaires | Gestionnaire de mots de passe. | oui | https://bitwarden.com |
+
+### 6.6 Recherche globale (Ctrl+K)
+
+Recherche dans les applications, les espaces web et les outils. Entrée ouvre ou lance le premier résultat.
+
+### 6.7 Mail
+
+- Module intégré, dans la section **INTÉGRÉES**, avec un chevron `>` : **un sous-élément par compte**.
+- Comptes au départ :
+
+| Compte | Usage | URL webview |
+|---|---|---|
+| Outlook | École (Microsoft 365 Ynov) | `https://outlook.office.com/mail/` |
+| Gmail | Perso | `https://mail.google.com/` |
+
+- **Approche v1** : une **webview par compte**, avec le même moteur que les espaces web (6.2).
+  - Chaque compte a son propre dossier de données, pour que les sessions ne se mélangent pas.
+  - Badge de non-lus lu dans le titre de la page.
+  - Le badge de Mail est la somme de tous les comptes.
+- **Risque Gmail** : Google bloque parfois la connexion dans les navigateurs intégrés (« Ce navigateur ou cette application ne sont peut-être pas sécurisés »).
+  - À tester tôt.
+  - Si c'est bloqué : bouton « Ouvrir dans le navigateur » en repli. Plus tard, éventuellement, l'API Gmail avec une connexion OAuth via le navigateur système.
+
+### 6.8 Chat (validé, détails à définir)
+
+- Module intégré avec un chevron `>` : un sous-élément par service de chat.
+- Discord est le premier service. Il **passe de la section Espaces à Chat**.
+- D'autres services sont possibles plus tard (Teams, Slack, WhatsApp Web…), toujours en webview.
+- Le badge de Chat est la somme des non-lus de tous les services.
+
+### 6.9 Drive
+
+- Module intégré avec un chevron `>` : un sous-élément par drive.
+- **OneDrive (principal)** : l'utilisateur est déjà connecté à OneDrive dans Windows.
+  - Pas de webview : **explorateur natif du dossier OneDrive local**.
+  - Chemin lu dans les variables d'environnement `%OneDrive%`, ou `%OneDriveCommercial%` pour un compte école ou pro (s'il existe, afficher les deux).
+  - Fonctions : navigation, ouverture d'un fichier avec l'application par défaut, recherche, « Afficher dans l'Explorateur ».
+  - Statut de synchronisation : à voir plus tard.
+- **Google Drive (secondaire)** : webview de `https://drive.google.com/`. Même risque de blocage de connexion que Gmail (6.7). Si Google Drive pour ordinateur est installé, proposer aussi son dossier local.
+
+### 6.10 Notes (validé, détails à définir)
+
+- Notes **Markdown locales**, stockées dans un dossier choisi par l'utilisateur, compatible Obsidian.
+- Arborescence de dossiers dans un sous-menu, éditeur avec aperçu, recherche plein texte.
+
+### 6.11 Services (environnement de dev local)
+
+Lancer et arrêter les services de développement sans XAMPP ni Laragon ouverts.
+
+- Services gérés : **Apache**, **PHP** (php-cgi / php-fpm ou `php -S`), **MySQL / MariaDB**, et plus tard PostgreSQL, Redis, Node.
+- Pour chaque service :
+  - statut avec un point (vert = en marche, gris = arrêté, rouge = erreur) ;
+  - port utilisé ;
+  - boutons démarrer / arrêter / redémarrer ;
+  - logs en direct.
+- Les chemins des binaires se configurent dans les paramètres. Détection automatique si XAMPP, Laragon ou WAMP est installé.
+- **Détection de conflit de port** : signaler si le port 80 ou 3306 est déjà pris, et par quel processus.
+- Le badge de la barre latérale indique le nombre de services en marche.
+- Côté Rust : processus enfants suivis, arrêtés proprement à la fermeture de l'app (option « laisser tourner » dans les paramètres).
+
+### 6.12 Projets
+
+Relier un projet en quelques clics et tout ouvrir d'un coup.
+
+- **Ajouter un projet** = choisir son dossier. L'app détecte :
+  - le type de projet (`composer.json` = PHP/Symfony/Laravel, `package.json` = Node, `.git`…) ;
+  - le README.
+- **Fiche projet** :
+  - dossier ;
+  - éditeur préféré (VS Code / PhpStorm) ;
+  - services nécessaires (ex. Apache + MySQL) ;
+  - URL locale (ex. `http://localhost/mon-projet`) ;
+  - base de données liée (module Databases) ;
+  - dépôt Git distant.
+- **Bouton « Lancer le projet »** :
+  - démarre les services nécessaires ;
+  - ouvre l'éditeur sur le dossier ;
+  - ouvre l'URL locale.
+- Infos Git affichées : branche courante, nombre de fichiers modifiés, dernier commit.
+- Actions rapides : ouvrir le dossier dans l'Explorateur, ouvrir un terminal dans le dossier.
+
+### 6.13 Databases
+
+Voir et explorer les données de ses bases, locales ou distantes.
+
+- **Connexions** : MySQL / MariaDB, PostgreSQL, SQLite, et plus tard SQL Server.
+  - Champs : hôte, port, utilisateur, base.
+  - **Tunnel SSH** optionnel pour les bases distantes.
+- **Mots de passe stockés dans le Gestionnaire d'identification Windows** (crate `keyring`), jamais en clair dans `store.json`.
+- **Explorateur** : liste des bases puis des tables, avec pour chaque table ses données paginées, sa structure (colonnes, types, clés) et ses index.
+- **Éditeur SQL** : coloration syntaxique, exécution, résultats en tableau, historique des requêtes.
+- **Export** des résultats en CSV / JSON, et dump `.sql` d'une base.
+- **Mode lecture seule par connexion**, activé par défaut pour les connexions distantes. Demander confirmation avant `UPDATE` / `DELETE` / `DROP` sans `WHERE`.
+- Plus tard : schéma relationnel (MCD/MLD) généré automatiquement depuis les clés étrangères.
+- Côté Rust : crate `sqlx`. Les requêtes s'exécutent côté Rust, jamais depuis le frontend directement.
+
+### 6.14 Paramètres
+
+- **Apparence** :
+  - thème (sombre, clair, personnalisé) ;
+  - couleur d'accent ;
+  - **police** de l'interface (Inter par défaut, liste de polices + import d'une police locale) ;
+  - taille du texte ;
+  - densité (compacte / confortable).
+- **Identité** :
+  - **logo de l'application** (image importée, affichée en haut de la barre latérale) ;
+  - **avatar du compte** ;
+  - prénom et pseudo.
+- **Modules** : activer / désactiver chaque module (6.0), réordonner les sections de la barre latérale.
+- **Développement** : chemins d'Apache, PHP, MySQL ; ports ; éditeur par défaut.
+- **Système** : démarrage avec Windows, rester dans la zone de notification à la fermeture.
+- **Données** : exporter / importer toute la configuration en JSON.
+
+### 6.15 Profils (validé)
+
+Profils **École**, **Entreprise** et **Perso**. L'utilisateur peut en créer, renommer et supprimer d'autres.
+
+- **Ce qui dépend du profil** :
+  - modules actifs ;
+  - applications favorites ;
+  - comptes Mail ;
+  - services de Chat ;
+  - espaces web ;
+  - projets ;
+  - connexions Databases ;
+  - disposition de l'accueil ;
+  - notifications affichées.
+- **Ce qui est partagé** entre tous les profils : apparence (thème, police, logo), avatar, chemins des services, catalogue de la boîte à outils, applications détectées sur le PC.
+- **Bascule** :
+  - menu dans le pied de la barre latérale (clic sur l'avatar) qui affiche le profil actif ;
+  - raccourci `Ctrl+Shift+P` ;
+  - le changement est instantané, sans redémarrage.
+- Chaque profil a un nom, une icône et une couleur. La couleur s'affiche en petit point à côté de l'avatar.
+- Les webviews (Mail, Chat…) d'un profil inactif sont masquées, pas détruites, pour garder les sessions.
+- Données : chaque élément qui dépend du profil porte un `profileId`. Un même compte peut être partagé entre plusieurs profils (`profileIds: [...]`).
+
+### 6.16 Centre de notifications (validé)
+
+- **Bus commun** : les modules envoient leurs notifications via `notify({ module, title, body, action, level })` et ne gèrent jamais leurs badges eux-mêmes.
+  - Les badges de la barre latérale sont calculés à partir de ce bus.
+  - Côté Rust, un événement Tauri `notification` permet aux tâches de fond (services, Mail…) de notifier.
+- **Sources au départ** :
+  - Mail : nouveaux mails, via le titre des webviews ;
+  - Chat : messages non lus ;
+  - Services : service arrêté de façon inattendue, conflit de port.
+  - Plus tard : Agenda, GitHub, Docker.
+- **Interface** :
+  - icône cloche dans la barre de titre avec un badge rouge ;
+  - panneau latéral qui s'ouvre à droite, avec la liste groupée par jour ;
+  - marquer comme lu, tout marquer comme lu, effacer ;
+  - un clic exécute l'action (ex. ouvrir le compte Mail concerné).
+- **Notifications Windows natives** (`tauri-plugin-notification`) quand l'app est en arrière-plan. Elles s'activent ou se désactivent par module dans les paramètres.
+- **Mode « Ne pas déranger »**.
+- Historique conservé 30 jours, filtré par profil actif.
+
+---
+
+## 7. Données persistées
+
+Fichier `store.json` dans le dossier de données de l'app (`%APPDATA%\<identifier>\`).
+**Aucun mot de passe dans ce fichier** : les secrets vont dans le Gestionnaire d'identification Windows.
+
+```jsonc
+{
+  "user": { "name": "Noann", "handle": "noann", "avatar": "identity/avatar.png" },
+  "ui": {
+    "sidebarCollapsed": false, "lastView": "home",
+    "theme": "dark", "accent": "#7c6cff", "font": "Inter", "fontSize": 14, "density": "comfortable",
+    "appLogo": "identity/logo.png"
+  },
+  "modules": { "mail": true, "chat": true, "drive": true, "notes": true, "services": true, "projects": true, "databases": true, "tools": true },
+  "activeProfile": "ecole",
+  "profiles": [
+    { "id": "ecole", "name": "École", "icon": "graduation-cap", "color": "#7c6cff" },
+    { "id": "entreprise", "name": "Entreprise", "icon": "briefcase", "color": "#3dd68c" },
+    { "id": "perso", "name": "Perso", "icon": "user", "color": "#f5b83d" }
+  ],
+  "homeLayouts": {
+    "ecole": [ { "widget": "apps.favorites", "size": "large" }, { "widget": "mail.unread", "size": "small" } ]
+  },
+  "notifications": { "dnd": false, "native": { "mail": true, "chat": true, "services": true } },
+  "mailAccounts": [
+    { "id": "outlook-ecole", "name": "Outlook (école)", "url": "https://outlook.office.com/mail/", "profileIds": ["ecole"] },
+    { "id": "gmail-perso", "name": "Gmail (perso)", "url": "https://mail.google.com/", "profileIds": ["ecole"] }
+  ],
+  "drives": [
+    { "id": "onedrive", "kind": "local", "path": "%OneDrive%" },
+    { "id": "gdrive", "kind": "webview", "url": "https://drive.google.com/" }
+  ],
+  "chatServices": [
+    { "id": "discord", "name": "Discord", "url": "https://discord.com/app" }
+  ],
+  "webSpaces": [
+    { "id": "ynov", "name": "Ynov", "url": "https://www.ynov.com", "icon": "graduation-cap", "category": null }
+  ],
+  "apps": [
+    { "id": "…", "name": "Visual Studio Code", "path": "C:\\…\\Code.exe", "iconCache": "icons/….png", "favorite": true, "order": 0, "source": "startmenu" }
+  ],
+  "services": [
+    { "id": "apache", "kind": "apache", "binary": "C:\\xampp\\apache\\bin\\httpd.exe", "port": 80, "autoStart": false },
+    { "id": "mysql", "kind": "mysql", "binary": "C:\\xampp\\mysql\\bin\\mysqld.exe", "port": 3306, "autoStart": false }
+  ],
+  "projects": [
+    { "id": "…", "name": "Mon projet", "path": "C:\\dev\\mon-projet", "type": "symfony", "editor": "phpstorm",
+      "services": ["apache", "mysql"], "localUrl": "http://localhost/mon-projet", "database": "local-mysql" }
+  ],
+  "dbConnections": [
+    { "id": "local-mysql", "driver": "mysql", "host": "127.0.0.1", "port": 3306, "user": "root", "database": null,
+      "ssh": null, "readOnly": false, "secretRef": "ruche/db/local-mysql" }
+  ],
+  "notesFolder": "C:\\Users\\…\\Notes",
+  "categories": []
+}
+```
+
+---
+
+## 8. Architecture du projet
+
+```
+ruche/
+├── CLAUDE.md
+├── docs/
+│   ├── maquette.html            # maquette de référence (style)
+│   ├── apercus/                 # captures de la maquette
+│   └── references/              # images d'inspiration
+├── src/                         # frontend React
+│   ├── main.tsx
+│   ├── App.tsx
+│   ├── styles/tokens.css        # variables de la section 4 (surchargées par les paramètres)
+│   ├── components/              # Sidebar, SidebarItem, Badge, TitleBar, Breadcrumbs, SearchBar, Tabs, Card…
+│   ├── modules/                 # un dossier par module (6.0)
+│   │   ├── registry.ts          # liste des modules, sections de la barre latérale
+│   │   ├── home/  mail/  chat/  drive/  notes/
+│   │   ├── services/  projects/  databases/
+│   │   ├── apps/  tools/  webspaces/
+│   │   ├── profiles/  notifications/
+│   │   └── settings/
+│   ├── lib/tauri.ts             # wrappers typés des commandes Rust
+│   └── data/tools.ts            # catalogue de la section 6.5
+└── src-tauri/
+    ├── Cargo.toml
+    ├── tauri.conf.json          # decorations: false, taille mini 960x600
+    ├── capabilities/            # permissions (voir section 9)
+    └── src/
+        ├── main.rs
+        ├── lib.rs
+        ├── apps.rs              # scan menu Démarrer, icônes, lancement
+        ├── webspaces.rs         # webviews enfants (espaces web, mail, chat, drive)
+        ├── services.rs          # processus Apache / PHP / MySQL, ports, logs
+        ├── projects.rs          # détection de type, infos Git, lancement
+        ├── databases.rs         # connexions sqlx, tunnel SSH, requêtes
+        ├── notes.rs             # lecture / écriture des fichiers Markdown
+        └── secrets.rs           # Gestionnaire d'identification Windows (keyring)
+```
+
+Commandes Rust prévues :
+
+- **Applications** :
+  - `scan_installed_apps() -> Vec<InstalledApp>`
+  - `get_app_icon(path) -> String`
+  - `launch_app(path)`
+- **Webviews** :
+  - `show_web_space(id, url, bounds)`
+  - `hide_web_space(id)`
+  - `set_web_space_bounds(id, bounds)`
+  - `web_space_navigate(id, action)` (`back`, `forward` ou `reload`)
+- **Services** :
+  - `service_start(id)`, `service_stop(id)`, `service_restart(id)`
+  - `service_status() -> Vec<ServiceStatus>`
+  - `port_owner(port) -> Option<ProcessInfo>`
+  - événement `service-log` pour les logs en direct
+- **Projets** :
+  - `project_inspect(path) -> ProjectInfo`
+  - `project_git_status(id)`
+  - `project_launch(id)`
+  - `open_in_explorer(path)`, `open_terminal(path)`
+- **Databases** :
+  - `db_test_connection(id)`
+  - `db_list_schemas(id)`, `db_list_tables(id, schema)`, `db_table_structure(id, table)`
+  - `db_query(id, sql, page)`
+  - `db_export(id, query, format)`
+- **Notes** :
+  - `notes_tree()`, `note_read(path)`, `note_write(path, content)`, `notes_search(text)`
+
+---
+
+## 9. Sécurité (important)
+
+- **Webviews externes** (espaces web, mail, chat, drive) : ce sont des **sites externes**. Elles ne doivent **avoir accès à aucune commande Tauri**.
+  - Les capabilities (`src-tauri/capabilities/`) ne ciblent **que** la webview principale (label `main`).
+  - Ne jamais ajouter les labels des webviews externes à une capability.
+- **Lancement de programmes** : `launch_app`, `service_start` et `project_launch` n'exécutent que des chemins déjà enregistrés :
+  - issus du scan ;
+  - choisis par l'utilisateur via le sélecteur ;
+  - configurés dans les paramètres.
+
+  Jamais une commande ou un chemin arbitraire venant du frontend. Pas de `cmd /c` avec des chaînes concaténées.
+- **Secrets** : mots de passe des bases, clés SSH, jetons. Ils vont dans le **Gestionnaire d'identification Windows** (crate `keyring`), jamais dans `store.json` ni dans les logs.
+- **Bases distantes** :
+  - lecture seule par défaut ;
+  - confirmation explicite avant toute requête destructive ;
+  - TLS activé quand le serveur le permet.
+- **Export de configuration** : l'export JSON n'inclut jamais les secrets.
+
+---
+
+## 10. Plan de développement (ordre conseillé)
+
+1. **Squelette** : projet Tauri 2 + React + TS + Tailwind, police Inter, tokens de couleurs, fenêtre sans décorations avec barre de titre perso.
+2. **Fondations + interface statique** :
+   - registre des modules ;
+   - **profils** : `profileId` dans les données, profil actif, bascule (6.15) ;
+   - **bus de notifications** et badges calculés à partir du bus (6.16) ;
+   - barre latérale de la section 5 ;
+   - fil d'Ariane, recherche ;
+   - vues vides pour chaque module ;
+   - style fidèle à `docs/maquette.html`.
+3. **Paramètres de base** : thème, accent, police, taille du texte, logo de l'app, avatar, activation des modules.
+4. **Accueil en blocs** : système de widgets, glisser-déposer, disposition par profil, puis le centre de notifications (panneau, notifications Windows). Les blocs se remplissent au fur et à mesure des modules suivants.
+5. **Boîte à outils** : catalogue, vues liste/grille, ouverture dans le navigateur.
+6. **Applications** : scan du menu Démarrer, icônes, lancement, favoris persistés.
+7. **Webviews** : espace Ynov, Chat > Discord, Mail > Outlook école + Gmail perso, Drive > Google Drive. **Tester la connexion Google en premier** (voir 6.7). Barre d'outils web, session persistante, masquer/afficher, redimensionnement, badges.
+8. **Services** : Apache, PHP, MySQL, statuts, logs, conflits de port.
+9. **Projets** : ajout par dossier, détection, infos Git, bouton « Lancer le projet ».
+10. **Databases** : connexions, secrets, explorateur, éditeur SQL, export.
+11. **Notes** : dossier Markdown, arborescence, éditeur, recherche.
+    **Drive > OneDrive** : explorateur natif du dossier OneDrive local (6.9).
+12. **Recherche Ctrl+K** sur tout le contenu.
+13. **Finitions** : barre latérale réductible, mémorisation de la dernière vue, démarrage avec Windows, zone de notification.
+
+Ensuite, **uniquement à la demande de l'utilisateur** : les fonctionnalités de la section 11.
+
+Ordre validé par l'utilisateur pour la suite (une étape à la fois, il teste entre chaque) :
+
+1. **Dev** : terminal intégré, ports utilisés, Docker, version de PHP par projet, adresses `.test`, éditeur `.env`, GitHub.
+2. Catégories (6.3) et sous-sites des espaces web (6.2).
+3. Système (11.1) : raccourci global, menu de la zone de notification, sauvegarde de la configuration sur OneDrive.
+4. Agenda (11.2).
+5. Lien vers le projet MCD (11.3).
+6. Release et installeur.
+7. **Tout à la fin** : mises à jour automatiques de Ruche (`tauri-plugin-updater`, depuis les releases GitHub, installeur signé).
+
+État (19/11/2026) : MCD/MLD intégré, agenda avec ses propres événements, espace Figma, bloc « Aujourd'hui », logs des projets, outils dev intégrés (Boîte à outils), espaces des autres catégories fermés au changement de catégorie. Ensuite : dépôt de fichiers sur la fenêtre (dossier → projet, .ics → agenda, .exe → favori, .md → Notes ; les sites intégrés reçoivent eux-mêmes leurs fichiers), liens rapides par projet, corbeille 30 jours (projets, connexions, espaces, catégories, événements ; le mot de passe d'une connexion reste dans le Gestionnaire d'identification jusqu'à la purge), verrouillage des sections sensibles (Windows Hello ou code dans le Gestionnaire d'identification ; écran de confidentialité, pas de chiffrement). Puis : projet en cours (« Lancer » bascule sur son profil et retient ce qu'il démarre ; « Terminer » l'arrête), vérification avant de fermer (fichiers modifiés et commits non poussés de tous les projets), recherche Ctrl+K étendue (lancer un projet, démarrer un service, tables des bases, événements de l'agenda). Puis : connexion Databases créée depuis le .env du projet (DATABASE_URL ou DB_*), notes du projet (dossier `Projets/<nom>` des notes), rappel de pull au lancement (fetch de 6 s au plus). Étapes 1 à 5 codées ; pour l'étape 6, l'installeur NSIS est configuré dans `tauri.conf.json` (installation par utilisateur, en français) mais pas encore construit. Reste à tester dans l'app.
+
+Plus tard (à définir) :
+- autres services de chat ;
+- catégories ;
+- sous-sites Ynov ;
+- applications intégrées « pas encore décidées » ;
+- glisser-déposer des favoris ;
+- release et installeur.
+
+---
+
+## 11. Fonctionnalités futures
+
+> Ces fonctionnalités sont **validées sur le principe mais pas prioritaires** : l'utilisateur n'en a pas besoin tout de suite.
+> **Ne pas les implémenter avant que l'utilisateur le demande.**
+> L'architecture (modules 6.0, profils 6.15, notifications 6.16, blocs de l'accueil 6.1) doit permettre de les ajouter **sans refonte**.
+> Les éléments marqués *(à voir)* ne sont pas encore décidés.
+
+### 11.1 Système et confort
+
+- **Raccourci global** (ex. `Alt+Espace`) qui ouvre la recherche Ctrl+K même quand l'app est en arrière-plan (`tauri-plugin-global-shortcut`).
+- **Icône dans la zone de notification** (près de l'horloge) : menu rapide avec les favoris, les services (démarrer/arrêter) et l'ouverture de l'app.
+- **Sauvegarde de la configuration sur le Drive** : export JSON (sans les secrets) dans le dossier OneDrive, restauration en un clic.
+
+### 11.2 École et alternance
+
+- **Agenda école + entreprise** :
+  - import de l'emploi du temps par URL ou fichier `.ics` (ex. calendrier Outlook de l'école publié en ICS) ;
+  - vue semaine et mois, en distinguant les jours école et les jours entreprise ;
+  - les rappels passent par le centre de notifications (6.16) ;
+  - fournit un bloc « Prochains cours » pour l'accueil.
+  - Source exacte de l'emploi du temps Ynov : à définir.
+
+### 11.3 Développement
+
+- **Terminal intégré** : onglets, ouverture dans le dossier d'un projet (`xterm.js` côté interface, `portable-pty` côté Rust). PowerShell par défaut.
+- **Conteneurs Docker** : liste des conteneurs, démarrer / arrêter / redémarrer, logs. Utilise l'API de Docker Desktop (crate `bollard`). Un projet peut déclarer ses conteneurs.
+- **Version de PHP par projet** : plusieurs installations de PHP déclarées dans les paramètres, version choisie dans la fiche projet et utilisée au lancement.
+- **Adresses locales `mon-projet.test`** : création d'un virtual host Apache et d'une entrée dans le fichier `hosts`.
+  - Modifier `hosts` demande les **droits administrateur**. Passer par une élévation ponctuelle (UAC) pour cette seule opération, jamais lancer toute l'app en admin.
+  - Toujours sauvegarder `hosts` avant de le modifier.
+- **Ports utilisés** : liste de qui écoute sur quel port (PID, programme). Bouton pour arrêter le processus, avec confirmation.
+- **GitHub** :
+  - dépôts, pull requests, issues et notifications ;
+  - connexion par OAuth (device flow) ;
+  - jeton dans le Gestionnaire d'identification Windows.
+- **Éditeur de fichiers `.env`** par projet :
+  - valeurs sensibles masquées par défaut (clés contenant `PASSWORD`, `SECRET`, `KEY`, `TOKEN`) ;
+  - jamais de valeurs `.env` dans les logs ni dans la sauvegarde.
+- **MCD / MLD** : l'utilisateur a déjà un projet séparé qui recrée WinDesign.
+  - **Intégré** : module « MCD / MLD » (section Développement). Ruche compile `dist/` si les sources ont changé, lance `npm run server` (port 8787, sert l'app et le partage) et l'affiche dans une webview `web/mcd`, sans accès aux commandes.
+  - Projet : `A:\Prog\Outils\WinDesign\app` (« Merise Studio », Vite + React).
+  - Commande : `npm run dev`, adresse `http://localhost:5173`. Le partage demande en plus `npm run server` (port 8787).
+- **Mini testeur d'API** *(à voir)* : requêtes HTTP (méthode, en-têtes, corps JSON), historique, collections par projet.
+
+### 11.4 Idées non retenues pour l'instant
+
+Tâches / Kanban, journal d'alternance, Pomodoro et suivi du temps, veille RSS, bibliothèque de snippets.
+
+
+---
+
+## 12. Conventions pour Claude Code
+
+- Textes de l'interface **en français**. Code (variables, fonctions, fichiers) **en anglais**.
+- Lancer et tester **uniquement avec `npm run tauri dev`**.
+- Respecter la maquette `docs/maquette.html` pour le style : couleurs, tailles, espacements. Pour la liste des modules, la section 5 fait foi.
+- Ne pas ajouter de dépendance sans raison. Rester léger.
+- Ne pas implémenter les points marqués « à définir » ni les fonctionnalités de la section 11 avant que l'utilisateur les demande.
+- Une étape du plan (section 10) à la fois, en vérifiant que l'app se lance avant de passer à la suite.

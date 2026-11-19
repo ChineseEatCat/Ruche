@@ -1,0 +1,57 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Expose les tokens comme couleurs Tailwind : bg-surface, text-text-2, border-border… */
+@theme inline {
+  --font-sans: var(--font-ui);
+  --color-bg: var(--bg);
+  --color-sidebar: var(--sidebar);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-hover: var(--hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-red: var(--red);
+  --color-yellow: var(--yellow);
+  --color-green: var(--green);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-bg text-text font-sans text-[14px] antialiased overflow-hidden select-none;
+}
+
+/* Aperçu Markdown des notes */
+.md {
+  @apply text-[14.5px] leading-[1.7] select-text;
+  & > * + * { margin-top: 0.7em; }
+  & h1 { @apply text-[24px] font-bold tracking-[-0.02em] mt-[1.1em]; }
+  & h2 { @apply text-[19px] font-bold mt-[1.1em]; }
+  & h3 { @apply text-[16px] font-semibold mt-[1em]; }
+  & h4, & h5, & h6 { @apply font-semibold; }
+  & > :first-child { margin-top: 0; }
+  & a { @apply text-accent cursor-pointer hover:underline; }
+  & code { @apply px-1 py-px rounded-[4px] bg-surface-2 text-[13px] font-mono; }
+  & pre { @apply p-3 rounded-[8px] bg-surface border border-border overflow-x-auto; }
+  & pre code { @apply p-0 bg-transparent; }
+  & ul { @apply list-disc pl-5; }
+  & ol { @apply list-decimal pl-5; }
+  & li.task { @apply list-none -ml-5; }
+  & li input { @apply accent-accent align-middle mr-1; }
+  & blockquote { @apply border-l-[3px] border-border-strong pl-3 text-text-2; }
+  & hr { @apply border-border; }
+  & mark { @apply bg-yellow/30 text-text rounded-[3px] px-0.5; }
+  & table { @apply border-collapse text-[13.5px]; }
+  & th, & td { @apply border border-border px-2.5 py-1 text-left; }
+  & th { @apply bg-surface font-semibold; }
+}

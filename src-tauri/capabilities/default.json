@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Webview principale uniquement (ciblée par label de webview, pas de fenêtre : les webviews enfants externes de la fenêtre main n'en héritent pas). Ne jamais ajouter les webviews externes ici.",
+  "webviews": ["main"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "core:webview:allow-set-webview-zoom",
+    "opener:default",
+    "store:default",
+    "notification:default"
+  ]
+}

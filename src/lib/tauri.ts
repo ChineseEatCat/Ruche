@@ -1,0 +1,407 @@
+// Wrappers typés des commandes Rust
+import { invoke } from "@tauri-apps/api/core";
+
+export interface InstalledApp {
+  id: string;
+  name: string;
+  path: string;
+  /** Nom de l'exe cible (vide pour les apps du Store). */
+  exe: string;
+  source: "startmenu" | "manual";
+}
+
+export const appsList = () => invoke<InstalledApp[]>("apps_list");
+export const appsScan = () => invoke<InstalledApp[]>("apps_scan");
+export const appsAddExe = () => invoke<InstalledApp | null>("apps_add_exe");
+export const appIcon = (id: string) => invoke<ArrayBuffer>("app_icon", { id });
+/** Icône d'un site, téléchargée et mise en cache par Rust (octets de l'image). */
+export const siteIcon = (url: string) => invoke<ArrayBuffer>("site_icon", { url });
+export const launchApp = (id: string) => invoke<void>("launch_app", { id });
+
+// ---------- Webviews (espaces web, Mail, Chat, Drive) ----------
+
+export interface Bounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Une seule file pour les webviews : sans elle, un « masquer » peut doubler un « afficher » encore en cours. */
+let webQueue: Promise<unknown> = Promise.resolve();
+const queued = <T>(fn: () => Promise<T>): Promise<T> => {
+  const p = webQueue.then(fn);
+  webQueue = p.catch(() => {});
+  return p;
+};
+
+export const showWebSpace = (id: string, url: string, partition: string, bounds: Bounds) =>
+  queued(() => invoke<void>("show_web_space", { id, url, partition, bounds }));
+export const hideWebSpace = (id: string) => queued(() => invoke<void>("hide_web_space", { id }));
+export const setWebSpaceBounds = (id: string, bounds: Bounds) =>
+  queued(() => invoke<void>("set_web_space_bounds", { id, bounds }));
+export const webSpaceNavigate = (id: string, action: "back" | "forward" | "reload") =>
+  queued(() => invoke<void>("web_space_navigate", { id, action }));
+/** Ferme la webview pour libérer la mémoire ; la session reste (dossier de données). */
+export const closeWebSpace = (id: string) => queued(() => invoke<void>("close_web_space", { id }));
+/** Démarre Merise Studio (MCD / MLD) si besoin ; renvoie son adresse locale. */
+export const closeWebSpaces = () => queued(() => invoke<void>("close_web_spaces"));
+export const mcdStart = () => invoke<string>("mcd_start");
+
+// ---------- Services (Apache, PHP, MySQL, MariaDB, PostgreSQL, MongoDB) ----------
+
+export type ServiceKind = "apache" | "php" | "mysql" | "mariadb" | "postgres" | "mongodb";
+
+export interface ServiceConfig {
+  id: string;
+  kind: ServiceKind;
+  name: string;
+  binary: string | null;
+  port: number;
+  /** Dossier servi par PHP, ou dossier de données (PostgreSQL, MongoDB). */
+  dir: string | null;
+}
+
+export interface Install {
+  label: string;
+  binary: string;
+  /** Téléchargée par Ruche (dans son dossier). */
+  downloaded: boolean;
+}
+
+export interface ServicesConfig {
+  services: ServiceConfig[];
+  keepRunning: boolean;
+}
+
+export interface ServiceStatus {
+  id: string;
+  state: "running" | "stopped" | "error";
+  pid: number | null;
+  message: string | null;
+}
+
+export interface ProcessInfo {
+  pid: number;
+  name: string;
+}
+
+export const servicesConfig = () => invoke<ServicesConfig>("services_config");
+export const servicesDetect = () => invoke<ServicesConfig>("services_detect");
+export const servicePickBinary = (id: string) => invoke<ServicesConfig>("service_pick_binary", { id });
+export const servicePickDir = (id: string) => invoke<ServicesConfig>("service_pick_dir", { id });
+export const serviceInstalls = (kind: ServiceKind) => invoke<Install[]>("service_installs", { kind });
+export const serviceSetBinary = (id: string, binary: string) => invoke<ServicesConfig>("service_set_binary", { id, binary });
+export const serviceAdd = (kind: ServiceKind) => invoke<ServicesConfig>("service_add", { kind });
+export const serviceRemove = (id: string) => invoke<ServicesConfig>("service_remove", { id });
+
+/** Version officielle téléchargeable. */
+export interface Release {
+  version: string;
+  /** Taille de l'archive en octets. */
+  size: number;
+  host: string;
+  /** Précision (« LTS Jod »). */
+  note: string | null;
+}
+/** Types téléchargeables : services, et Node.js (versions pour les projets). */
+export type DownloadKind = ServiceKind | "node";
+export const serviceReleases = (kind: DownloadKind) => invoke<Release[]>("service_releases", { kind });
+export const serviceDownload = (kind: ServiceKind, version: string) =>
+  invoke<ServicesConfig>("service_download", { kind, version });
+export const serviceDownloadCancel = (kind: DownloadKind) => invoke<void>("service_download_cancel", { kind });
+export const serviceSetPort = (id: string, port: number) => invoke<ServicesConfig>("service_set_port", { id, port });
+export const servicesSetKeepRunning = (keep: boolean) => invoke<ServicesConfig>("services_set_keep_running", { keep });
+export const serviceStatus = () => invoke<ServiceStatus[]>("service_status");
+export const serviceLogs = (id: string) => invoke<string[]>("service_logs", { id });
+export const serviceStart = (id: string) => invoke<void>("service_start", { id });
+export const serviceStop = (id: string) => invoke<void>("service_stop", { id });
+export const serviceRestart = (id: string) => invoke<void>("service_restart", { id });
+export const portOwner = (port: number) => invoke<ProcessInfo | null>("port_owner", { port });
+export const killPortOwner = (port: number, pid: number) => invoke<void>("kill_port_owner", { port, pid });
+export interface PortEntry {
+  port: number;
+  addresses: string[];
+  pid: number;
+  name: string;
+  /** Id du service (ou `project:<id>`) lancé par Ruche qui tient ce port. */
+  ruche: string | null;
+}
+export const portsList = () => invoke<PortEntry[]>("ports_list");
+
+// ---------- Docker (§11.3) ----------
+
+export interface DockerInfo {
+  installed: boolean;
+  running: boolean;
+  version: string | null;
+}
+export interface Container {
+  id: string;
+  name: string;
+  image: string;
+  state: string;
+  status: string;
+  ports: string[];
+  compose: string | null;
+}
+export const dockerInfo = () => invoke<DockerInfo>("docker_info");
+export const dockerStartDesktop = () => invoke<void>("docker_start_desktop");
+export const dockerContainers = () => invoke<Container[]>("docker_containers");
+export const dockerAction = (id: string, action: "start" | "stop" | "restart") => invoke<void>("docker_action", { id, action });
+export const dockerLogs = (id: string) => invoke<string>("docker_logs", { id });
+
+// ---------- Projets (§6.12) ----------
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  kind: string;
+  editor: string | null;
+  services: string[];
+  localUrl: string | null;
+  /** Script de package.json lancé avec le projet. */
+  npmScript: string | null;
+  /** Scripts npm lancés en plus (ex. server). */
+  extraScripts: string[];
+  /** Version de Node.js choisie ; null = celle demandée par le projet. */
+  nodeVersion: string | null;
+  /** php.exe choisi ; null = celui du service PHP. */
+  php: string | null;
+  /** Adresse locale servie par Apache : mon-projet.test ou .local. */
+  host: string | null;
+  /** Connexion du module Databases liée au projet. */
+  database: string | null;
+  /** Conteneurs Docker (noms) démarrés au lancement du projet. */
+  containers: string[];
+  profileIds: string[];
+  /** Secondes Unix. */
+  lastOpened: number | null;
+  /** Liens rapides : maquette, tableau de tâches, doc… */
+  links: { name: string; url: string }[];
+}
+
+export interface GitInfo {
+  branch: string;
+  changes: number;
+  tracking: string;
+  lastCommit: { hash: string; subject: string; author: string; time: number } | null;
+  remote: string | null;
+}
+
+export interface ProjectInfo {
+  exists: boolean;
+  kind: string;
+  git: GitInfo | null;
+  readme: string | null;
+  scripts: string[];
+  nodeSpec: string | null;
+  nodeSource: string | null;
+  /** Fichiers .env* à la racine du projet. */
+  envFiles: string[];
+}
+
+export type ProjectFields = Pick<Project, "name" | "editor" | "services" | "localUrl" | "npmScript" | "extraScripts" | "nodeVersion" | "php" | "host" | "database" | "containers" | "profileIds">;
+
+export const projectsList = () => invoke<Project[]>("projects_list");
+export const projectAdd = (profileId: string) => invoke<Project | null>("project_add", { profileId });
+export const projectUpdate = (id: string, f: ProjectFields) => invoke<Project[]>("project_update", { id, ...f });
+/** Redémarre Apache (si lancé par Ruche) et met à jour le fichier hosts (fenêtre UAC si besoin). */
+export const vhostsApply = () => invoke<void>("vhosts_apply");
+export const projectLogs = (id: string) => invoke<string[]>("project_logs", { id });
+export const projectLogTail = (id: string, file: string, from: number | null) =>
+  invoke<{ text: string; size: number; reset: boolean }>("project_log_tail", { id, file, from });
+export const mcdStop = () => invoke<void>("mcd_stop");
+export const projectEnvRead = (id: string, name: string) => invoke<string>("project_env_read", { id, name });
+export const projectEnvWrite = (id: string, name: string, content: string) => invoke<void>("project_env_write", { id, name, content });
+export const projectSetLinks = (id: string, links: { name: string; url: string }[]) => invoke<Project>("project_set_links", { id, links });
+/** Projet avec du travail Git non poussé (fichiers modifiés, commits en avance). */
+export interface Pending {
+  id: string;
+  name: string;
+  changes: number;
+  ahead: number;
+}
+/** Base décrite dans le .env du projet : aperçu (`create` faux) ou création de la connexion, reliée au projet. */
+export const projectEnvDb = (id: string, create: boolean) => invoke<DbConnection | null>("project_env_db", { id, create });
+/** Commits distants pas encore récupérés (après un fetch de 6 s au plus) ; null si inconnu. */
+export const projectGitBehind = (id: string) => invoke<number | null>("project_git_behind", { id });
+export const projectGitSync = (id: string, action: "pull" | "push" | "fetch") => invoke<string>("project_git_sync", { id, action });
+export const projectsPending = () => invoke<Pending[]>("projects_pending");
+export const quitCancel = () => invoke<void>("quit_cancel");
+export const projectRemove = (id: string) => invoke<Project[]>("project_remove", { id });
+export const projectInspect = (id: string) => invoke<ProjectInfo>("project_inspect", { id });
+export const projectEditors = () => invoke<{ id: string; name: string }[]>("project_editors");
+export const projectLaunch = (id: string) => invoke<string[]>("project_launch", { id });
+/** Script npm du projet (suivi comme un service, id `project:<id>`). */
+export const projectStop = (id: string) => invoke<void>("project_stop", { id });
+export const projectRestart = (id: string) => invoke<void>("project_restart", { id });
+export const projectOpenEditor = (id: string) => invoke<void>("project_open_editor", { id });
+export const projectOpenFolder = (id: string) => invoke<void>("project_open_folder", { id });
+export const projectOpenTerminal = (id: string) => invoke<void>("project_open_terminal", { id });
+
+// ---------- Node.js (versions pour les projets) ----------
+
+export interface NodeInstall {
+  version: string;
+  dir: string;
+  source: "ruche" | "nvm" | "system";
+}
+
+export interface NodeCheck {
+  spec: string | null;
+  source: string | null;
+  resolved: NodeInstall | null;
+  installed: NodeInstall[];
+  candidate: string | null;
+}
+
+export const nodeInstalls = () => invoke<NodeInstall[]>("node_installs");
+export const nodeDownload = (version: string) => invoke<NodeInstall[]>("node_download", { version });
+export const nodeRemove = (version: string) => invoke<NodeInstall[]>("node_remove", { version });
+export const projectNode = (id: string) => invoke<NodeCheck>("project_node", { id });
+
+// ---------- Databases (§6.13) ----------
+
+export type DbDriver = "mysql" | "postgres" | "sqlite";
+
+export interface DbConnection {
+  id: string;
+  name: string;
+  driver: DbDriver;
+  host: string;
+  port: number;
+  user: string;
+  database: string | null;
+  /** SQLite : fichier de la base. */
+  file: string | null;
+  ssh: { host: string; port: number; user: string; key: string | null } | null;
+  readOnly: boolean;
+  profileIds: string[];
+  /** Mot de passe dans le Gestionnaire d'identification Windows (jamais renvoyé). */
+  hasPassword: boolean;
+}
+
+export interface QueryResult {
+  columns: string[];
+  rows: (string | null)[][];
+  affected: number;
+  /** D'autres lignes existent (limite atteinte, ou page suivante). */
+  truncated: boolean;
+  elapsedMs: number;
+}
+
+export type TableView = "data" | "structure" | "indexes";
+
+export const dbList = () => invoke<DbConnection[]>("db_list");
+/** Connexion → serveur joignable (TCP, ou fichier SQLite présent). */
+export const dbStatus = () => invoke<Record<string, boolean>>("db_status");
+/** password : nouveau mot de passe (vide = inchangé) ; clearPassword : l'effacer. */
+export const dbSave = (conn: DbConnection, password: string | null, clearPassword: boolean) =>
+  invoke<DbConnection[]>("db_save", { conn, password, clearPassword });
+export const dbRemove = (id: string) => invoke<DbConnection[]>("db_remove", { id });
+export const dbDisconnect = (id: string) => invoke<void>("db_disconnect", { id });
+export const dbPickFile = (kind: "sqlite" | "key") => invoke<string | null>("db_pick_file", { kind });
+export const dbTest = (id: string) => invoke<string>("db_test", { id });
+export const dbSchemas = (id: string) => invoke<string[]>("db_schemas", { id });
+export const dbTables = (id: string, schema: string) => invoke<{ name: string; view: boolean }[]>("db_tables", { id, schema });
+export const dbTable = (id: string, schema: string, table: string, view: TableView, page: number) =>
+  invoke<QueryResult>("db_table", { id, schema, table, view, page });
+/** Colonnes de la clé primaire (vide : vue ou table sans clé, non modifiable). */
+export const dbPrimaryKey = (id: string, schema: string, table: string) => invoke<string[]>("db_primary_key", { id, schema, table });
+/** Paires colonne / valeur (null = NULL). */
+export type DbValues = [string, string | null][];
+/** Modifie (`update`), ajoute (`insert`) ou supprime (`delete`) une ligne repérée par sa clé primaire (`key` : valeurs d'origine). */
+export const dbEdit = (id: string, schema: string, table: string, kind: "update" | "insert" | "delete", key: DbValues, values: DbValues) =>
+  invoke<number>("db_edit", { id, schema, table, kind, key, values });
+/** Erreur `CONFIRM:<raison>` : requête destructive, à relancer avec confirmed = true. */
+export const dbQuery = (id: string, schema: string | null, sql: string, confirmed: boolean) =>
+  invoke<QueryResult>("db_query", { id, schema, sql, confirmed });
+export const dbExport = (id: string, schema: string | null, sql: string, format: "csv" | "json") =>
+  invoke<string | null>("db_export", { id, schema, sql, format });
+export const dbDump = (id: string, schema: string) => invoke<string | null>("db_dump", { id, schema });
+
+// ---------- Notes ----------
+
+export interface NoteNode {
+  name: string;
+  /** Chemin relatif au dossier des notes, avec des `/`. */
+  path: string;
+  dir: boolean;
+  children: NoteNode[];
+}
+export interface NotesTree {
+  folder: string;
+  tree: NoteNode[];
+}
+export interface NoteHit {
+  path: string;
+  name: string;
+  /** 0 = trouvé dans le nom. */
+  line: number;
+  text: string;
+}
+export const notesTree = () => invoke<NotesTree | null>("notes_tree");
+export const notesPickFolder = () => invoke<NotesTree | null>("notes_pick_folder");
+export const noteRead = (path: string) => invoke<string>("note_read", { path });
+export const noteWrite = (path: string, content: string) => invoke<void>("note_write", { path, content });
+export const noteCreate = (parent: string, name: string, dir: boolean) => invoke<string>("note_create", { parent, name, dir });
+export const noteRename = (path: string, name: string) => invoke<string>("note_rename", { path, name });
+export const noteTrash = (path: string) => invoke<void>("note_trash", { path });
+export const notesSearch = (text: string) => invoke<NoteHit[]>("notes_search", { text });
+
+// ---------- Drive local ----------
+
+export interface DriveRoot {
+  id: string;
+  name: string;
+  path: string;
+}
+export interface DriveEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+  size: number;
+  /** Secondes Unix. */
+  modified: number;
+}
+export const driveRoots = () => invoke<DriveRoot[]>("drive_roots");
+export const driveList = (rootId: string, path: string) => invoke<DriveEntry[]>("drive_list", { rootId, path });
+export const driveSearch = (rootId: string, text: string) => invoke<DriveEntry[]>("drive_search", { rootId, text });
+export const driveOpen = (rootId: string, path: string) => invoke<void>("drive_open", { rootId, path });
+export const driveReveal = (rootId: string, path: string) => invoke<void>("drive_reveal", { rootId, path });
+
+// ---------- Système ----------
+
+export interface SystemSettings {
+  autostart: boolean;
+  closeToTray: boolean;
+  /** Raccourci global : "Alt+Space", "Ctrl+Alt+Space", "Ctrl+Shift+Space" ou "" (aucun). */
+  shortcut: string;
+}
+export const systemGet = () => invoke<SystemSettings>("system_get");
+export const systemSet = (s: SystemSettings) =>
+  invoke<SystemSettings>("system_set", { autostart: s.autostart, closeToTray: s.closeToTray, shortcut: s.shortcut });
+/** Applications favorites du profil actif, pour le menu de la zone de notification. */
+export const traySetFavorites = (items: [string, string][]) => invoke<void>("tray_set_favorites", { items });
+
+// ---------- Sauvegarde de la configuration (§6.14, §11.1) ----------
+
+export const configBundle = () => invoke<Record<string, unknown>>("config_bundle");
+export const configRestore = (files: Record<string, unknown>) => invoke<void>("config_restore", { files });
+/** null = sélecteur annulé ; sinon le chemin écrit. */
+export const configSave = (content: string, onedrive: boolean) => invoke<string | null>("config_save", { content, onedrive });
+export const configLoad = (onedrive: boolean) => invoke<string | null>("config_load", { onedrive });
+export const configBackupInfo = () => invoke<{ path: string; modified: number | null } | null>("config_backup_info");
+/** Ferme vraiment Ruche (même avec la zone de notification). */
+export const appQuit = () => invoke<void>("app_quit");
+
+// ---------- Terminal ----------
+
+export type Shell = "powershell" | "cmd";
+export const termOpen = (shell: Shell, project: string | null, cols: number, rows: number) =>
+  invoke<{ id: number; title: string; cwd: string }>("term_open", { shell, project, cols, rows });
+export const termWrite = (id: number, data: string) => invoke<void>("term_write", { id, data });
+export const termResize = (id: number, cols: number, rows: number) => invoke<void>("term_resize", { id, cols, rows });
+export const termClose = (id: number) => invoke<void>("term_close", { id });
