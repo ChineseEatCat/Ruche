@@ -100,8 +100,35 @@ fn parse(text: &str) -> Result<(u16, Value), String> {
     Ok((status, serde_json::from_str(body).unwrap_or(Value::Null)))
 }
 
+/// Un jeton GitHub est enregistré.
+pub(crate) fn connected() -> bool {
+    secrets::get(SECRET).is_some()
+}
+
+/// Télécharge un fichier de release par l'API (seule voie sur un dépôt privé) vers `dest`.
+/// curl ne renvoie pas l'en-tête Authorization à l'hôte de stockage vers lequel GitHub redirige.
+pub(crate) fn download(asset_url: &str, dest: &std::path::Path) -> Result<(), String> {
+    let token = secrets::get(SECRET).ok_or("non connecté à GitHub")?;
+    let mut cmd = Command::new(services::system32("curl.exe"));
+    cmd.args(["-sSfL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "600", "-A", "Ruche"])
+        .args(["-H", "Accept: application/octet-stream", "-H", "@-", "-o"])
+        .arg(dest)
+        .arg(asset_url)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    services::win::no_window(&mut cmd);
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    child.stdin.take().unwrap().write_all(format!("Authorization: Bearer {token}\n").as_bytes()).map_err(|e| e.to_string())?;
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("téléchargement impossible : {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(())
+}
+
 /// Appel de l'API avec le jeton. 401 : jeton révoqué, on se déconnecte.
-fn api(app: &AppHandle, method: &str, path: &str) -> Result<Value, String> {
+pub(crate) fn api(app: &AppHandle, method: &str, path: &str) -> Result<Value, String> {
     let token = secrets::get(SECRET).ok_or("non connecté à GitHub")?;
     let (status, v) = request(method, &format!("https://api.github.com{path}"), Input::Token(&token))?;
     if status == 401 {

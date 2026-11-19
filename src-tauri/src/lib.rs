@@ -36,7 +36,6 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         // Sélecteur de fichier appelé depuis Rust uniquement (aucune permission dialog côté frontend)
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         // Raccourci global (Alt+Espace…) enregistré depuis Rust : aucune permission côté frontend
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
