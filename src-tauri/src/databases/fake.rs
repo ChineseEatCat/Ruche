@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::AppHandle;
 
-use super::{db_snapshot, find, lit, quote_ident, restorable, run, target};
+use super::{find, lit, quote_ident, restorable, run, target};
 
 /// Tables techniques des frameworks : jamais remplies par défaut.
 const SYSTEM: [&str; 14] = [
@@ -265,11 +265,12 @@ fn value(d: &str, table: &str, c: &Col, rng: &mut Rng, row: usize, who: &Person,
     let text = |s: String| Some(lit(d, &cut(&s, c.max_len)));
     let boolean = |b: bool| Some(if d == "postgres" { b.to_string() } else { u8::from(b).to_string() });
 
-    if let Some((_, _)) = &c.fk {
-        return match parents.filter(|p| !p.is_empty()) {
-            Some(p) => Some(lit(d, rng.pick(p))),
-            None => Some("NULL".into()),
-        };
+    if let Some((parent, _)) = &c.fk {
+        return Some(match parents.filter(|p| !p.is_empty()) {
+            // Arborescence facultative (parent_id NULL possible) : une ligne sur quatre reste à la racine
+            Some(p) if !(parent == table && c.nullable && rng.range(0, 3) == 0) => lit(d, rng.pick(p)),
+            _ => "NULL".into(),
+        });
     }
     let k = c.kind.as_str();
     let is_text = matches!(k, "varchar" | "char" | "text" | "tinytext" | "mediumtext" | "longtext" | "character varying" | "character" | "bpchar" | "string" | "clob" | "nvarchar");
@@ -295,6 +296,10 @@ fn value(d: &str, table: &str, c: &Col, rng: &mut Rng, row: usize, who: &Person,
         if k.contains("json") {
             return text("{}".into());
         }
+        // Avant « nom » : `nom_complet` commence par `nom_`
+        if has(&n, &["full_name", "fullname", "nom_complet", "author", "auteur"]) || (n == "name" && (table.contains("user") || table.contains("utilisateur") || table.contains("client") || table.contains("personne"))) {
+            return text(format!("{} {}", who.first, who.last));
+        }
         if has(&n, &["prenom", "first_name", "firstname", "first"]) {
             return text(who.first.into());
         }
@@ -303,9 +308,6 @@ fn value(d: &str, table: &str, c: &Col, rng: &mut Rng, row: usize, who: &Person,
         }
         if has(&n, &["username", "pseudo", "login", "identifiant"]) {
             return text(format!("{}.{}{tag}", ascii(who.first), ascii(who.last)));
-        }
-        if has(&n, &["full_name", "fullname", "nom_complet", "author", "auteur"]) || (n == "name" && (table.contains("user") || table.contains("utilisateur") || table.contains("client") || table.contains("personne"))) {
-            return text(format!("{} {}", who.first, who.last));
         }
         if has(&n, &["phone", "tel", "telephone", "mobile", "portable"]) {
             return text(format!("06 {:02} {:02} {:02} {:02}", rng.range(0, 99), rng.range(0, 99), rng.range(0, 99), rng.range(0, 99)));
@@ -438,25 +440,29 @@ pub struct FillTable {
     system: bool,
 }
 
-fn schema_of(c: &super::Connection) -> String {
-    match c.driver.as_str() {
-        "mysql" => c.database.clone().unwrap_or_default(),
-        "postgres" => "public".into(),
-        _ => "main".into(),
+/// Base (MySQL) ou schéma (PostgreSQL) à remplir : celui de la connexion, sinon celui choisi dans l'outil.
+async fn schema_for(app: &AppHandle, c: &super::Connection, schema: Option<String>) -> Result<String, String> {
+    let s = match c.driver.as_str() {
+        "sqlite" => return Ok("main".into()),
+        "mysql" => c.database.clone().or(schema),
+        _ => schema.or_else(|| Some("public".into())),
     }
+    .filter(|s| !s.is_empty())
+    .ok_or("choisis la base à remplir")?;
+    if !super::db_schemas(app.clone(), c.id.clone()).await?.contains(&s) {
+        return Err(format!("base {s} introuvable"));
+    }
+    Ok(s)
 }
 
 /// Tables de la base avec leur nombre de lignes.
 #[tauri::command]
-pub async fn db_fill_tables(app: AppHandle, id: String) -> Result<Vec<FillTable>, String> {
+pub async fn db_fill_tables(app: AppHandle, id: String, schema: Option<String>) -> Result<Vec<FillTable>, String> {
     let c = find(&app, &id)?;
     if !restorable(&c) {
         return Err("données de test réservées aux bases locales, hors lecture seule".into());
     }
-    let schema = schema_of(&c);
-    if schema.is_empty() {
-        return Err("choisis la base dans la connexion".into());
-    }
+    let schema = schema_for(&app, &c, schema).await?;
     let mut out = Vec::new();
     for t in super::db_tables(app.clone(), id.clone(), schema.clone()).await?.into_iter().filter(|t| !t.view) {
         let count = run(&app, &id, None, format!("SELECT COUNT(*) FROM {}", target(&c.driver, &schema, &t.name)), 1).await?;
@@ -473,21 +479,72 @@ pub struct FillResult {
     error: Option<String>,
 }
 
+/// Valeurs d'une colonne d'une table (au plus 1000), pour les clés étrangères.
+async fn sample(app: &AppHandle, id: &str, d: &str, schema: &str, table: &str, col: &str) -> Vec<String> {
+    let sql = format!("SELECT {} FROM {} LIMIT 1000", quote_ident(d, col), target(d, schema, table));
+    run(app, id, None, sql, 1000).await.map(|r| r.rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect()).unwrap_or_default()
+}
+
+fn person(rng: &mut Rng) -> Person {
+    Person { first: rng.pick(&FIRST), last: rng.pick(&LAST), city: *rng.pick(&CITIES) }
+}
+
+/// Première ligne d'une table vide dont une clé étrangère obligatoire pointe sur elle-même (`parent_id NOT NULL`) :
+/// la ligne se référence elle-même. Clé auto-incrémentée : 1 imposé (table vide) en MySQL / SQLite,
+/// valeur suivante de la séquence en PostgreSQL.
+#[allow(clippy::too_many_arguments)]
+fn seed_sql(d: &str, schema: &str, table: &str, all: &[Col], fill: &[&Col], selfs: &[&Col], parents: &HashMap<String, Vec<String>>, rng: &mut Rng) -> Result<String, String> {
+    let referenced = selfs[0].fk.as_ref().map(|f| f.1.clone()).unwrap_or_default();
+    let pk = all.iter().find(|c| c.name == referenced).ok_or_else(|| format!("colonne {referenced} introuvable"))?;
+    let who = person(rng);
+    let v = if !pk.skip {
+        value(d, table, pk, rng, 0, &who, None).unwrap_or_else(|| "NULL".into())
+    } else if d == "postgres" {
+        "n.v".into()
+    } else {
+        "1".into()
+    };
+    let (mut names, mut values) = (Vec::new(), Vec::new());
+    if pk.skip {
+        names.push(quote_ident(d, &pk.name));
+        values.push(v.clone());
+    }
+    for c in fill {
+        names.push(quote_ident(d, &c.name));
+        values.push(if c.name == pk.name || selfs.iter().any(|s| s.name == c.name) {
+            v.clone()
+        } else {
+            value(d, table, c, rng, 0, &who, parents.get(&c.name)).unwrap_or_else(|| "NULL".into())
+        });
+    }
+    let (t, names, values) = (target(d, schema, table), names.join(", "), values.join(", "));
+    Ok(if v == "n.v" {
+        format!(
+            "INSERT INTO {t} ({names}) OVERRIDING SYSTEM VALUE SELECT {values} FROM (SELECT nextval(pg_get_serial_sequence({}, {})) AS v) n",
+            lit(d, &t),
+            lit(d, &pk.name)
+        )
+    } else {
+        format!("INSERT INTO {t} ({names}) VALUES ({values})")
+    })
+}
+
 /// Remplit les tables choisies (parentes d'abord) de `count` lignes chacune, après un instantané.
 #[tauri::command]
-pub async fn db_fill(app: AppHandle, id: String, tables: Vec<String>, count: u32) -> Result<Vec<FillResult>, String> {
+pub async fn db_fill(app: AppHandle, id: String, schema: Option<String>, tables: Vec<String>, count: u32) -> Result<Vec<FillResult>, String> {
     let c = find(&app, &id)?;
     if !restorable(&c) {
         return Err("données de test réservées aux bases locales, hors lecture seule".into());
     }
     let count = count.clamp(1, MAX_ROWS) as usize;
     let d = c.driver.as_str();
-    let schema = schema_of(&c);
+    let schema = schema_for(&app, &c, schema).await?;
     let known: HashSet<String> = super::db_tables(app.clone(), id.clone(), schema.clone()).await?.into_iter().map(|t| t.name).collect();
     let tables: Vec<String> = tables.into_iter().filter(|t| known.contains(t)).collect();
     let all: Vec<String> = known.into_iter().collect();
     let cols = columns(&app, &id, d, &schema, &all).await?;
-    db_snapshot(app.clone(), id.clone()).await?;
+    // MySQL : instantané de la base remplie seulement ; PostgreSQL : toute la base de la connexion
+    super::snapshot(&app, &id, (d == "mysql").then_some(schema.as_str())).await?;
 
     let mut rng = Rng::new();
     let mut results = Vec::new();
@@ -503,8 +560,7 @@ pub async fn db_fill(app: AppHandle, id: String, tables: Vec<String>, count: u32
         let mut missing = None;
         for col in fill.iter().filter(|c| c.fk.is_some()) {
             let (p, pc) = col.fk.clone().unwrap();
-            let sql = format!("SELECT {} FROM {} LIMIT 1000", quote_ident(d, &pc), target(d, &schema, &p));
-            let values: Vec<String> = run(&app, &id, None, sql, 1000).await.map(|r| r.rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect()).unwrap_or_default();
+            let values = sample(&app, &id, d, &schema, &p, &pc).await;
             if values.is_empty() && !col.nullable && p != table {
                 missing = Some(p.clone());
             }
@@ -514,19 +570,41 @@ pub async fn db_fill(app: AppHandle, id: String, tables: Vec<String>, count: u32
             results.push(FillResult { table, inserted: 0, error: Some(format!("remplis d'abord la table {p}")) });
             continue;
         }
+        // Clés vers la table elle-même (arborescence : parent_id) : relues après chaque paquet
+        let selfs: Vec<&Col> = fill.iter().copied().filter(|c| c.fk.as_ref().is_some_and(|(p, _)| *p == table)).collect();
+        let mut inserted = 0;
+        let mut error = None;
+        let required: Vec<&Col> = selfs.iter().copied().filter(|c| !c.nullable).collect();
+        if required.iter().any(|c| parents.get(&c.name).is_none_or(|v| v.is_empty())) {
+            match seed_sql(d, &schema, &table, table_cols, &fill, &required, &parents, &mut rng) {
+                Ok(sql) => match run(&app, &id, None, sql, 0).await {
+                    Ok(r) => inserted += r.affected,
+                    Err(e) => error = Some(e),
+                },
+                Err(e) => error = Some(e),
+            }
+        }
         let names = fill.iter().map(|c| quote_ident(d, &c.name)).collect::<Vec<_>>().join(", ");
         let (insert, conflict) = match d {
             "mysql" => ("INSERT IGNORE INTO", ""),
             "postgres" => ("INSERT INTO", " ON CONFLICT DO NOTHING"),
             _ => ("INSERT OR IGNORE INTO", ""),
         };
-        let mut inserted = 0;
-        let mut error = None;
-        for chunk in (0..count).collect::<Vec<_>>().chunks(100) {
+        // Petits paquets pour une arborescence : chaque paquet peut pointer sur les lignes des précédents
+        let size = if selfs.is_empty() { 100 } else { 10 };
+        let start = inserted as usize;
+        for chunk in (start..count).collect::<Vec<_>>().chunks(size) {
+            if error.is_some() {
+                break;
+            }
+            for col in &selfs {
+                let pc = col.fk.as_ref().map(|f| f.1.as_str()).unwrap_or("id");
+                parents.insert(col.name.clone(), sample(&app, &id, d, &schema, &table, pc).await);
+            }
             let rows: Vec<String> = chunk
                 .iter()
                 .map(|&i| {
-                    let who = Person { first: rng.pick(&FIRST), last: rng.pick(&LAST), city: *rng.pick(&CITIES) };
+                    let who = person(&mut rng);
                     let values: Vec<String> = fill.iter().map(|col| value(d, &table, col, &mut rng, i, &who, parents.get(&col.name)).unwrap_or_else(|| "NULL".into())).collect();
                     format!("({})", values.join(", "))
                 })
@@ -534,10 +612,7 @@ pub async fn db_fill(app: AppHandle, id: String, tables: Vec<String>, count: u32
             let sql = format!("{insert} {} ({names}) VALUES {}{conflict}", target(d, &schema, &table), rows.join(", "));
             match run(&app, &id, None, sql, 0).await {
                 Ok(r) => inserted += r.affected,
-                Err(e) => {
-                    error = Some(e);
-                    break;
-                }
+                Err(e) => error = Some(e),
             }
         }
         results.push(FillResult { table, inserted, error });
@@ -582,5 +657,23 @@ mod tests {
         assert_eq!(value("postgres", "t", &col("is_active", "bool", "boolean", None), &mut rng, 0, &who, None).map(|v| v == "true" || v == "false"), Some(true));
         let date = value("mysql", "t", &col("created_at", "datetime", "datetime", None), &mut rng, 0, &who, None).unwrap();
         assert_eq!(date.len(), 21, "{date}");
+        assert_eq!(value("mysql", "user", &col("nom_complet", "varchar", "varchar(80)", Some(80)), &mut rng, 0, &who, None).unwrap(), "'Léa Dupont'");
+        assert_eq!(value("mysql", "user", &col("nom", "varchar", "varchar(80)", Some(80)), &mut rng, 0, &who, None).unwrap(), "'Dupont'");
+    }
+
+    /// Table vide avec `parent_id NOT NULL` vers elle-même : la première ligne pointe sur sa propre clé.
+    #[test]
+    fn self_reference() {
+        let mut rng = Rng::new();
+        let id = Col { name: "id".into(), kind: "int".into(), skip: true, ..Default::default() };
+        let parent = Col { name: "parent_id".into(), kind: "int".into(), fk: Some(("categorie".into(), "id".into())), ..Default::default() };
+        let label = Col { name: "libelle".into(), kind: "varchar".into(), max_len: Some(50), ..Default::default() };
+        let all = vec![id, parent, label];
+        let fill: Vec<&Col> = all.iter().filter(|c| !c.skip).collect();
+        let my = seed_sql("mysql", "app", "categorie", &all, &fill, &[fill[0]], &HashMap::new(), &mut rng).unwrap();
+        assert!(my.starts_with("INSERT INTO `app`.`categorie` (`id`, `parent_id`, `libelle`) VALUES (1, 1, '"), "{my}");
+        let pg = seed_sql("postgres", "public", "categorie", &all, &fill, &[fill[0]], &HashMap::new(), &mut rng).unwrap();
+        assert!(pg.contains("OVERRIDING SYSTEM VALUE SELECT n.v, n.v, '") && pg.contains("pg_get_serial_sequence('\"public\".\"categorie\"', 'id')"), "{pg}");
+        println!("{}", seed_sql("sqlite", "main", "categorie", &all, &fill, &[fill[0]], &HashMap::new(), &mut rng).unwrap());
     }
 }

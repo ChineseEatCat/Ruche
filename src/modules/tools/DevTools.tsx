@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Binary, Braces, DatabaseZap, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Mail, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Binary, Braces, DatabaseZap, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
 import QrCode from "../../components/QrCode";
 import ColorTool from "./ColorTool";
-import DevMailTool from "./DevMailTool";
 import FakeDataTool from "./FakeDataTool";
 import { toast } from "../../lib/store";
 
@@ -289,12 +288,11 @@ const TOOLS: { id: string; name: string; icon: LucideIcon; view: () => ReactNode
   { id: "password", name: "Mot de passe", icon: KeyRound, view: () => <PasswordTool /> },
   { id: "qr", name: "QR code", icon: QrIcon, view: () => <QrTool /> },
   { id: "color", name: "Couleurs et contraste", icon: Palette, view: () => <ColorTool /> },
-  { id: "mail", name: "Boîte mail de dev", icon: Mail, view: () => <DevMailTool /> },
   { id: "fake", name: "Données de test", icon: DatabaseZap, view: () => <FakeDataTool /> },
 ];
 
-export default function DevTools({ initial }: { initial?: string }) {
-  const [current, setCurrent] = useState(TOOLS.some((t) => t.id === initial) ? initial! : TOOLS[0].id);
+export default function DevTools() {
+  const [current, setCurrent] = useState(TOOLS[0].id);
   const tool = TOOLS.find((t) => t.id === current)!;
   return (
     <div className="flex gap-5 items-start">

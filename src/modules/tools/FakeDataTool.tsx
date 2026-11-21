@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate, toast, useApp } from "../../lib/store";
-import { dbFill, dbFillTables, type FillResult, type FillTable } from "../../lib/tauri";
+import { dbFill, dbFillTables, dbSchemas, type FillResult, type FillTable } from "../../lib/tauri";
 import { isLocal, loadDatabases, profileConnections } from "../databases/databases";
 
 const btn = "h-[32px] inline-flex items-center gap-2 px-3 rounded-[7px] font-medium border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40";
@@ -14,6 +14,10 @@ export default function FakeDataTool() {
   // Même règle que côté Rust : locale, sans SSH, hors lecture seule
   const conns = useMemo(() => all.filter((c) => !c.readOnly && !c.ssh && (c.driver === "sqlite" || isLocal(c.host))), [all]);
   const [id, setId] = useState("");
+  const conn = conns.find((c) => c.id === id);
+  // Connexion sans base (« Toutes ») ou PostgreSQL : base ou schéma choisi ici ; null = celui de la connexion
+  const [schemas, setSchemas] = useState<string[]>([]);
+  const [schema, setSchema] = useState<string | null>(null);
   const [tables, setTables] = useState<FillTable[] | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [count, setCount] = useState(50);
@@ -27,10 +31,26 @@ export default function FakeDataTool() {
     if (!id && conns[0]) setId(conns[0].id);
   }, [conns, id]);
 
-  const load = () => {
-    if (!id) return;
+  useEffect(() => {
+    setSchemas([]);
+    setSchema(null);
     setTables(null);
-    dbFillTables(id).then((t) => {
+    if (!conn || conn.driver === "sqlite" || (conn.driver === "mysql" && conn.database)) return;
+    dbSchemas(conn.id).then((list) => {
+      setSchemas(list);
+      setSchema(list.includes("public") ? "public" : (list[0] ?? null));
+    }, (e) => toast(String(e)));
+  }, [conn?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Réponse d'une ancienne connexion ou base : ignorée
+  const request = useRef(0);
+  const pickSchema = !!conn && conn.driver !== "sqlite" && !(conn.driver === "mysql" && conn.database);
+  const load = () => {
+    if (!id || (pickSchema && !schema)) return;
+    setTables(null);
+    const n = ++request.current;
+    dbFillTables(id, schema).then((t) => {
+      if (n !== request.current) return;
       setTables(t);
       setChecked(new Set(t.filter((x) => !x.system).map((x) => x.name)));
     }, (e) => toast(String(e)));
@@ -38,7 +58,7 @@ export default function FakeDataTool() {
   useEffect(() => {
     setResults(null);
     load();
-  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [id, schema]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (name: string) =>
     setChecked((c) => {
@@ -48,7 +68,7 @@ export default function FakeDataTool() {
     });
   const fill = () => {
     setBusy(true);
-    dbFill(id, [...checked], count)
+    dbFill(id, schema, [...checked], count)
       .then((r) => {
         setResults(r);
         load();
@@ -76,6 +96,16 @@ export default function FakeDataTool() {
             </option>
           ))}
         </select>
+        {pickSchema && (
+          <select className={`${input} min-w-[180px]`} value={schema ?? ""} onChange={(e) => setSchema(e.target.value)} title={conn?.driver === "postgres" ? "Schéma à remplir" : "Base à remplir"}>
+            {!schemas.length && <option value="">Aucune base</option>}
+            {schemas.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        )}
         <select className={input} value={count} onChange={(e) => setCount(Number(e.target.value))}>
           {[10, 50, 100, 500].map((n) => (
             <option key={n} value={n}>
@@ -92,7 +122,9 @@ export default function FakeDataTool() {
       </p>
 
       <div className="rounded-[10px] border border-border bg-surface overflow-hidden">
-        {!tables ? (
+        {pickSchema && !schemas.length ? (
+          <p className="p-3 text-[13px] text-text-3">Aucune base sur ce serveur : crée-la d'abord dans Databases.</p>
+        ) : !tables ? (
           <p className="p-3 text-[13px] text-text-3">Chargement des tables…</p>
         ) : !tables.length ? (
           <p className="p-3 text-[13px] text-text-3">Aucune table dans cette base.</p>

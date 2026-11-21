@@ -13,7 +13,7 @@ import { listenWebStates } from "./modules/webspaces/targets";
 import { listenServices } from "./modules/services/services";
 import { listenTunnels } from "./modules/services/tunnels";
 import { listenPhpErrors } from "./modules/projects/errors";
-import { listenDevMail } from "./modules/tools/devmail";
+import { listenDevMail } from "./modules/services/devmail";
 import { remindOffers } from "./modules/tools/ToolsView";
 import NodePrompt, { LaunchCheck } from "./modules/projects/NodePrompt";
 import SpaceDialog from "./modules/webspaces/SpaceDialog";

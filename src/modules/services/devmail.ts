@@ -10,6 +10,6 @@ export function listenDevMail() {
   if (getState().devMail) devmailStart().catch((e) => toast(`Boîte mail de dev : ${e}`));
   return listen<MailSummary>("devmail", ({ payload: m }) => {
     setState((s) => ({ devMails: s.devMails ? [m, ...s.devMails] : s.devMails }));
-    notify({ module: "tools", title: `Mail de dev : ${m.subject}`, body: `De ${m.from} à ${m.to}`, action: { module: "tools", sub: "mail" } });
+    notify({ module: "services", title: `Mail de dev : ${m.subject}`, body: `De ${m.from} à ${m.to}`, action: { module: "services" } });
   });
 }

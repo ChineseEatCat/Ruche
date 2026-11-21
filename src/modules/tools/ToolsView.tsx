@@ -39,7 +39,7 @@ export function remindOffers() {
 }
 
 /** Boîte à outils : outils de dev intégrés (rien à installer), et catalogue de logiciels (§6.5). */
-export default function ToolsView({ sub }: { sub?: string }) {
+export default function ToolsView() {
   const [mode, setMode] = useState<"list" | "grid">("list");
   const [page, setPage] = useState<"dev" | "catalog">("dev");
   const pageTab = (value: typeof page, label: string, Icon: typeof Wrench) => (
@@ -77,7 +77,7 @@ export default function ToolsView({ sub }: { sub?: string }) {
             </button>
           ))}
       </div>
-      {page === "dev" ? <DevTools initial={sub} /> : <Catalog mode={mode} />}
+      {page === "dev" ? <DevTools /> : <Catalog mode={mode} />}
     </>
   );
 }

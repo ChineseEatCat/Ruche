@@ -727,6 +727,10 @@ pub async fn db_test(app: AppHandle, id: String) -> Result<String, String> {
 #[tauri::command]
 pub async fn db_schemas(app: AppHandle, id: String) -> Result<Vec<String>, String> {
     let c = find(&app, &id)?;
+    // Base choisie dans la connexion : on n'affiche qu'elle
+    if let (Some(db), "mysql") = (&c.database, c.driver.as_str()) {
+        return Ok(vec![db.clone()]);
+    }
     let sql = match c.driver.as_str() {
         "mysql" => "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql') ORDER BY 1",
         "postgres" => "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg\\_%' AND schema_name <> 'information_schema' ORDER BY 1",
@@ -1068,6 +1072,14 @@ pub fn db_snapshots(app: AppHandle, id: String) -> Result<Vec<Snapshot>, String>
 #[tauri::command]
 pub async fn db_snapshot(app: AppHandle, id: String) -> Result<Vec<Snapshot>, String> {
     let c = find(&app, &id)?;
+    // PostgreSQL : toute la base de la connexion (pas de filtre de schéma)
+    snapshot(&app, &id, if c.driver == "mysql" { c.database.as_deref() } else { None }).await
+}
+
+/// Instantané d'une base (MySQL : `schema`, obligatoire ; PostgreSQL : filtre de schéma facultatif).
+pub(crate) async fn snapshot(app: &AppHandle, id: &str, schema: Option<&str>) -> Result<Vec<Snapshot>, String> {
+    let (app, id) = (app.clone(), id.to_string());
+    let c = find(&app, &id)?;
     let dir = snapshot_dir(&app, &id)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // Nom unique et triable ; la date affichée vient de la date du fichier
@@ -1076,7 +1088,7 @@ pub async fn db_snapshot(app: AppHandle, id: String) -> Result<Vec<Snapshot>, St
         let file = c.file.as_deref().ok_or("fichier SQLite non choisi")?;
         fs::copy(file, dir.join(format!("{stamp}.sqlite"))).map_err(|e| e.to_string())?;
     } else {
-        dump_to(&app, &id, c.database.as_deref(), &dir.join(format!("{stamp}.sql")), true).await?;
+        dump_to(&app, &id, schema, &dir.join(format!("{stamp}.sql")), true).await?;
     }
     let list = db_snapshots(app, id)?;
     for old in list.iter().skip(SNAPSHOTS) {

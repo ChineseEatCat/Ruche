@@ -429,8 +429,8 @@ export interface FillResult {
   inserted: number;
   error: string | null;
 }
-export const dbFillTables = (id: string) => invoke<FillTable[]>("db_fill_tables", { id });
-export const dbFill = (id: string, tables: string[], count: number) => invoke<FillResult[]>("db_fill", { id, tables, count });
+export const dbFillTables = (id: string, schema: string | null) => invoke<FillTable[]>("db_fill_tables", { id, schema });
+export const dbFill = (id: string, schema: string | null, tables: string[], count: number) => invoke<FillResult[]>("db_fill", { id, schema, tables, count });
 
 /** Zip du rendu (fichiers du projet sans dépendances ni .env, base en option). */
 export const projectExportZip = (id: string, withDb: boolean) => invoke<string | null>("project_export_zip", { id, withDb });

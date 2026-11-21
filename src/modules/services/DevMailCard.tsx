@@ -17,7 +17,7 @@ const copy = (t: string) => navigator.clipboard.writeText(t).then(() => toast("C
 const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Mails envoyés par les projets en local, attrapés par le serveur SMTP de Ruche. */
-export default function DevMailTool() {
+export default function DevMailCard() {
   const enabled = useApp((s) => s.devMail);
   const mails = useApp((s) => s.devMails);
   const [selected, setSelected] = useState<string | null>(null);
@@ -47,7 +47,8 @@ export default function DevMailTool() {
     }, (e) => toast(String(e)));
 
   return (
-    <>
+    <section className="flex flex-col gap-3">
+      <h2 className="text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">Boîte mail de dev</h2>
       <div className="flex flex-wrap items-center gap-3 p-3 rounded-[10px] border border-border bg-surface">
         <span className={`w-2 h-2 rounded-full flex-none ${enabled ? "bg-green" : "bg-text-3"}`} />
         <span className="flex-1 min-w-[200px]">
@@ -68,7 +69,7 @@ export default function DevMailTool() {
         ))}
       </div>
 
-      <div className="flex gap-3 min-h-[460px] max-[900px]:flex-col">
+      <div className="flex gap-3 min-h-[340px] max-[900px]:flex-col">
         <div className="w-[300px] max-[900px]:w-auto flex-none flex flex-col rounded-[10px] border border-border bg-surface overflow-hidden">
           <div className="flex items-center h-9 px-3 border-b border-border">
             <span className="flex-1 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">Reçus ({mails?.length ?? 0})</span>
@@ -133,12 +134,12 @@ export default function DevMailTool() {
                 {detail.text && <button className={seg(tab === "text")} onClick={() => setTab("text")}>Texte</button>}
                 <button className={seg(tab === "raw")} onClick={() => setTab("raw")}>Source</button>
               </div>
-              <div className="flex-1 p-3 min-h-[320px]">
+              <div className="flex-1 p-3 min-h-[240px]">
                 {tab === "html" && detail.html ? (
                   // sandbox vide : ni scripts, ni formulaires, ni navigation ; les liens sont listés au-dessus
-                  <iframe title="Aperçu du mail" sandbox="" srcDoc={detail.html} className="w-full h-full min-h-[320px] rounded-[8px] bg-white border border-border" />
+                  <iframe title="Aperçu du mail" sandbox="" srcDoc={detail.html} className="w-full h-full min-h-[240px] rounded-[8px] bg-white border border-border" />
                 ) : (
-                  <pre className="h-full max-h-[520px] overflow-auto p-3 rounded-[8px] border border-border bg-bg font-mono text-[12.5px] whitespace-pre-wrap break-all select-text">
+                  <pre className="h-full max-h-[420px] overflow-auto p-3 rounded-[8px] border border-border bg-bg font-mono text-[12.5px] whitespace-pre-wrap break-all select-text">
                     {tab === "raw" ? detail.raw : detail.text}
                   </pre>
                 )}
@@ -147,6 +148,6 @@ export default function DevMailTool() {
           )}
         </div>
       </div>
-    </>
+    </section>
   );
 }
