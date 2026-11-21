@@ -407,6 +407,15 @@ export const tunnelStop = (id: string) => invoke<void>("tunnel_stop", { id });
 export const tunnelList = () => invoke<TunnelInfo[]>("tunnel_list");
 
 /** Mises à jour depuis les releases GitHub : null si Ruche est à jour. */
+/** Boîte à outils : logiciels du catalogue via winget, QR codes. */
+export interface PackageState {
+  version: string | null;
+  available: string | null;
+}
+export const wingetStatus = () => invoke<Record<string, PackageState>>("winget_status");
+export const wingetInstall = (id: string, upgrade: boolean) => invoke<void>("winget_install", { id, upgrade });
+export const qrCode = (text: string) => invoke<{ size: number; dark: boolean[] }>("qr_code", { text });
+
 export const updateCheck = () => invoke<{ version: string; notes: string | null } | null>("update_check");
 export const updateInstall = () => invoke<void>("update_install");
 export const systemGet = () => invoke<SystemSettings>("system_get");

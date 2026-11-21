@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Binary, Braces, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Binary, Braces, Clock, Copy, Fingerprint, Hash, KeyRound, Link, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
+import QrCode from "../../components/QrCode";
 import { toast } from "../../lib/store";
 
 /** Outils de dev intégrés : tout est calculé dans l'app, rien n'est envoyé en ligne. */
@@ -262,6 +263,17 @@ function PasswordTool() {
   );
 }
 
+function QrTool() {
+  const [text, setText] = useState("");
+  return (
+    <>
+      <textarea className={area} placeholder="https://… ou n'importe quel texte" value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} />
+      <QrCode text={text} size={240} />
+      <p className="text-[12.5px] text-text-3">Scanne-le avec ton téléphone, par exemple pour ouvrir un projet partagé sur Internet.</p>
+    </>
+  );
+}
+
 const TOOLS: { id: string; name: string; icon: LucideIcon; view: () => ReactNode }[] = [
   { id: "json", name: "JSON", icon: Braces, view: () => <JsonTool /> },
   { id: "base64", name: "Base64", icon: Binary, view: () => <EncodeTool key="b64" kind="base64" /> },
@@ -272,6 +284,7 @@ const TOOLS: { id: string; name: string; icon: LucideIcon; view: () => ReactNode
   { id: "uuid", name: "UUID", icon: Fingerprint, view: () => <UuidTool /> },
   { id: "time", name: "Timestamp", icon: Clock, view: () => <TimestampTool /> },
   { id: "password", name: "Mot de passe", icon: KeyRound, view: () => <PasswordTool /> },
+  { id: "qr", name: "QR code", icon: QrIcon, view: () => <QrTool /> },
 ];
 
 export default function DevTools() {

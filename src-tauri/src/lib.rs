@@ -1,3 +1,4 @@
+mod tools;
 mod tunnels;
 mod updater;
 mod agenda;
@@ -76,6 +77,9 @@ pub fn run() {
             tunnels::tunnel_start,
             tunnels::tunnel_stop,
             tunnels::tunnel_list,
+            tools::winget_status,
+            tools::winget_install,
+            tools::qr_code,
             updater::update_check,
             updater::update_install,
             projects::projects_pending,

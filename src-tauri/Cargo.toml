@@ -25,6 +25,7 @@ tauri-plugin-dialog = "2"
 base64 = "0.22"
 minisign-verify = "0.3"
 semver = "1"
+qrcode = { version = "0.14", default-features = false }
 tauri-plugin-global-shortcut = "2"
 png = "0.18"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-native-tls", "mysql", "mysql-rsa", "postgres", "sqlite-bundled"] }

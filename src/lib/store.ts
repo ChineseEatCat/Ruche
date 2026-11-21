@@ -134,6 +134,13 @@ export interface Data {
   lock: { enabled: boolean; sections: string[]; minutes: number };
   /** Avant de fermer : rappeler les projets avec du travail non commité ou non poussé. */
   closeCheck: boolean;
+  /** Offres étudiantes (par nom de logiciel du catalogue) : statut et date d'expiration `2027-09-01`. */
+  offers: Record<string, Offer>;
+}
+
+export interface Offer {
+  status: "todo" | "requested" | "obtained";
+  expires: string;
 }
 
 /** Événement de l'agenda créé dans Ruche. Dates au format des champs : `2026-11-19T09:00`, ou `2026-11-19` (journée entière, fin incluse). */
@@ -204,6 +211,7 @@ export const defaults: Data = {
   seeds: [],
   lock: { enabled: false, sections: ["mail", "databases", "env"], minutes: 10 },
   closeCheck: true,
+  offers: {},
 };
 
 // ---------- État en mémoire ----------

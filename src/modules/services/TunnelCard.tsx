@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Copy, ExternalLink, FolderOpen, Globe, Square } from "lucide-react";
+import { Copy, ExternalLink, FolderOpen, Globe, QrCode as QrIcon, Square } from "lucide-react";
+import QrCode from "../../components/QrCode";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { forProfile, toast, useApp } from "../../lib/store";
 import { tunnelConfig, tunnelPickNgrok, tunnelSetProvider, tunnelSetToken, tunnelStop, type TunnelConfig, type TunnelProvider } from "../../lib/tauri";
@@ -26,6 +27,7 @@ export default function TunnelCard() {
   const [target, setTarget] = useState("port");
   const [port, setPort] = useState("8000");
   const [busy, setBusy] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
   const reload = () => tunnelConfig().then(setConfig, () => {});
   useEffect(() => {
     reload();
@@ -130,7 +132,8 @@ export default function TunnelCard() {
       {tunnels.length > 0 && (
         <div className="flex flex-col border-t border-border pt-2">
           {tunnels.map((t) => (
-            <div key={t.id} className="flex items-center gap-3 h-9">
+            <div key={t.id}>
+            <div className="flex items-center gap-3 h-9">
               <span className="w-2 h-2 rounded-full bg-green flex-none" />
               <span className="font-medium w-[160px] truncate">{t.label}</span>
               <button className="flex-1 text-left text-[13px] text-accent truncate hover:underline" title="Copier le lien" onClick={() => copyLink(t.url)}>
@@ -139,6 +142,9 @@ export default function TunnelCard() {
               <button className={btn} title="Copier le lien" onClick={() => copyLink(t.url)}>
                 <Copy size={13} />
               </button>
+              <button className={btn} title="QR code (ouvrir sur le téléphone)" aria-pressed={qr === t.id} onClick={() => setQr(qr === t.id ? null : t.id)}>
+                <QrIcon size={13} />
+              </button>
               <button className={btn} title="Ouvrir dans le navigateur" onClick={() => openUrl(t.url)}>
                 <ExternalLink size={13} />
               </button>
@@ -146,6 +152,12 @@ export default function TunnelCard() {
                 <Square size={12} />
                 Arrêter
               </button>
+            </div>
+            {qr === t.id && (
+              <div className="py-2 pl-5">
+                <QrCode text={t.url} />
+              </div>
+            )}
             </div>
           ))}
         </div>
