@@ -1,4 +1,4 @@
-import type { TunnelInfo } from "./tauri";
+import type { MailSummary, TunnelInfo } from "./tauri";
 import type { PhpError } from "../modules/projects/errors";
 import type { Theme } from "./appearance";
 import { useSyncExternalStore } from "react";
@@ -137,6 +137,8 @@ export interface Data {
   closeCheck: boolean;
   /** Offres étudiantes (par nom de logiciel du catalogue) : statut et date d'expiration `2027-09-01`. */
   offers: Record<string, Offer>;
+  /** Boîte mail de dev : serveur SMTP local démarré avec Ruche. */
+  devMail: boolean;
 }
 
 export interface Offer {
@@ -212,6 +214,7 @@ export const defaults: Data = {
   seeds: [],
   lock: { enabled: false, sections: ["mail", "databases", "env"], minutes: 10 },
   closeCheck: true,
+  devMail: false,
   offers: {},
 };
 
@@ -236,6 +239,8 @@ interface Session {
   phpErrors: PhpError[];
   /** Soutenance en cours : projet, début (ms) et état de « Ne pas déranger » à remettre à la fin. */
   presentation: { projectId: string; start: number; dnd: boolean } | null;
+  /** Mails reçus par la boîte mail de dev (null : pas encore chargés). */
+  devMails: MailSummary[] | null;
   /** Lancement en attente : commits distants à récupérer, dépendances à réinstaller ou port déjà pris. */
   launchCheck: LaunchCheck | null;
   /** Fermeture en attente : projets avec du travail non poussé. */
@@ -278,7 +283,7 @@ interface Session {
 
 export type State = Data & Session;
 
-let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, tunnels: [], phpErrors: [], presentation: null, quitCheck: null, launchCheck: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null };
+let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, tunnels: [], phpErrors: [], presentation: null, devMails: null, quitCheck: null, launchCheck: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null };
 let disk: Store | null = null;
 const listeners = new Set<() => void>();
 

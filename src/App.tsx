@@ -13,6 +13,7 @@ import { listenWebStates } from "./modules/webspaces/targets";
 import { listenServices } from "./modules/services/services";
 import { listenTunnels } from "./modules/services/tunnels";
 import { listenPhpErrors } from "./modules/projects/errors";
+import { listenDevMail } from "./modules/tools/devmail";
 import { remindOffers } from "./modules/tools/ToolsView";
 import NodePrompt, { LaunchCheck } from "./modules/projects/NodePrompt";
 import SpaceDialog from "./modules/webspaces/SpaceDialog";
@@ -34,7 +35,7 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", onKey);
-    const unlisten = [listenRustNotifications(), listenWebStates(), ...listenServices(), listenTunnels(), listenPhpErrors()];
+    const unlisten = [listenRustNotifications(), listenWebStates(), ...listenServices(), listenTunnels(), listenPhpErrors(), listenDevMail()];
     remindOffers();
     if (!import.meta.env.DEV)
       setTimeout(() => {

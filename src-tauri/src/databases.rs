@@ -9,6 +9,8 @@
 //! - TLS : mode « preferred » de sqlx (chiffré dès que le serveur le permet) ;
 //! - fichiers (SQLite, clé SSH, export, dump) choisis dans les sélecteurs natifs.
 
+pub mod fake;
+
 use std::collections::HashMap;
 use std::fs;
 use std::io::Read;

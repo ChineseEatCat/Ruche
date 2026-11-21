@@ -26,6 +26,7 @@ base64 = "0.22"
 minisign-verify = "0.3"
 semver = "1"
 qrcode = { version = "0.14", default-features = false }
+mail-parser = { version = "0.11", default-features = false }
 zip = { version = "2", default-features = false, features = ["deflate-flate2", "flate2"] }
 tauri-plugin-global-shortcut = "2"
 png = "0.18"

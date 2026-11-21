@@ -417,6 +417,20 @@ export const dbSnapshots = (id: string) => invoke<DbSnapshot[]>("db_snapshots", 
 export const dbSnapshot = (id: string) => invoke<DbSnapshot[]>("db_snapshot", { id });
 export const dbSnapshotDelete = (id: string, name: string) => invoke<void>("db_snapshot_delete", { id, name });
 export const dbSnapshotRestore = (id: string, name: string) => invoke<DbSnapshot[]>("db_snapshot_restore", { id, name });
+/** Données de test : tables d'une base locale et remplissage d'après le schéma. */
+export interface FillTable {
+  name: string;
+  rows: number;
+  /** Table technique d'un framework (migrations, sessions…). */
+  system: boolean;
+}
+export interface FillResult {
+  table: string;
+  inserted: number;
+  error: string | null;
+}
+export const dbFillTables = (id: string) => invoke<FillTable[]>("db_fill_tables", { id });
+export const dbFill = (id: string, tables: string[], count: number) => invoke<FillResult[]>("db_fill", { id, tables, count });
 
 /** Zip du rendu (fichiers du projet sans dépendances ni .env, base en option). */
 export const projectExportZip = (id: string, withDb: boolean) => invoke<string | null>("project_export_zip", { id, withDb });
@@ -435,6 +449,29 @@ export const projectPrecheck = (id: string) => invoke<PrecheckFinding[]>("projec
 /** Mode soutenance : code HTTP de l'adresse locale, affichage en plein écran. */
 export const projectHttpCheck = (id: string) => invoke<number>("project_http_check", { id });
 export const projectPresent = (id: string) => invoke<void>("project_present", { id });
+
+/** Boîte mail de dev : serveur SMTP local (localhost:1025). */
+export interface MailSummary {
+  id: string;
+  from: string;
+  to: string;
+  subject: string;
+  time: number;
+  size: number;
+}
+export interface MailDetail extends MailSummary {
+  html: string | null;
+  text: string | null;
+  links: string[];
+  attachments: [string, number][];
+  raw: string;
+}
+export const devmailStatus = () => invoke<boolean>("devmail_status");
+export const devmailStart = () => invoke<void>("devmail_start");
+export const devmailStop = () => invoke<void>("devmail_stop");
+export const devmailList = () => invoke<MailSummary[]>("devmail_list");
+export const devmailGet = (id: string) => invoke<MailDetail>("devmail_get", { id });
+export const devmailDelete = (id: string | null) => invoke<void>("devmail_delete", { id });
 
 /** Boîte à outils : logiciels du catalogue via winget, QR codes. */
 export interface PackageState {

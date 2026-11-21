@@ -1,4 +1,5 @@
 mod tools;
+mod devmail;
 mod precheck;
 mod presentation;
 mod tunnels;
@@ -86,12 +87,20 @@ pub fn run() {
             databases::db_snapshot,
             databases::db_snapshot_delete,
             databases::db_snapshot_restore,
+            databases::fake::db_fill_tables,
+            databases::fake::db_fill,
             projects::project_export_zip,
             projects::project_error_tail,
             projects::project_open_at,
             precheck::project_precheck,
             presentation::project_http_check,
             presentation::project_present,
+            devmail::devmail_status,
+            devmail::devmail_start,
+            devmail::devmail_stop,
+            devmail::devmail_list,
+            devmail::devmail_get,
+            devmail::devmail_delete,
             updater::update_check,
             updater::update_install,
             projects::projects_pending,
@@ -231,6 +240,7 @@ pub fn run() {
         .manage(drop::Dropped::default())
         .manage(lock::Attempts::default())
         .manage(tunnels::Tunnels::default())
+        .manage(devmail::DevMail::default())
         // Fichiers déposés sur l'interface (les sites intégrés reçoivent eux-mêmes les leurs)
         .on_webview_event(|wv, e| {
             if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = e {
