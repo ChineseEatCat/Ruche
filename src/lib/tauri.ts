@@ -407,6 +407,23 @@ export const tunnelStop = (id: string) => invoke<void>("tunnel_stop", { id });
 export const tunnelList = () => invoke<TunnelInfo[]>("tunnel_list");
 
 /** Mises à jour depuis les releases GitHub : null si Ruche est à jour. */
+/** Instantanés d'une base (sauvegarde avant migration, restaurée en un clic). */
+export interface DbSnapshot {
+  name: string;
+  size: number;
+  time: number;
+}
+export const dbSnapshots = (id: string) => invoke<DbSnapshot[]>("db_snapshots", { id });
+export const dbSnapshot = (id: string) => invoke<DbSnapshot[]>("db_snapshot", { id });
+export const dbSnapshotDelete = (id: string, name: string) => invoke<void>("db_snapshot_delete", { id, name });
+export const dbSnapshotRestore = (id: string, name: string) => invoke<DbSnapshot[]>("db_snapshot_restore", { id, name });
+
+/** Zip du rendu (fichiers du projet sans dépendances ni .env, base en option). */
+export const projectExportZip = (id: string, withDb: boolean) => invoke<string | null>("project_export_zip", { id, withDb });
+/** Erreurs PHP : nouvelles lignes des journaux du projet en cours ; ouvrir un fichier à la ligne. */
+export const projectErrorTail = (id: string, from: Record<string, number>) => invoke<{ lines: string[]; from: Record<string, number> }>("project_error_tail", { id, from });
+export const projectOpenAt = (id: string, file: string, line: number) => invoke<void>("project_open_at", { id, file, line });
+
 /** Boîte à outils : logiciels du catalogue via winget, QR codes. */
 export interface PackageState {
   version: string | null;

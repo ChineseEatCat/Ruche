@@ -959,32 +959,56 @@ fn dump_tool(driver: &str) -> Option<PathBuf> {
 /// Dump `.sql` d'une base : mysqldump / mariadb-dump / pg_dump ; SQLite écrit ici. Renvoie le chemin.
 #[tauri::command]
 pub async fn db_dump(app: AppHandle, id: String, schema: String) -> Result<Option<String>, String> {
-    let c = find(&app, &id)?;
-    let d = c.driver.clone();
-    let sqlite_dump = if d == "sqlite" { Some(sqlite_dump(&app, &id).await?) } else { None };
-    let tool = if d == "sqlite" { None } else { Some(dump_tool(&d).ok_or(if d == "mysql" { "mysqldump introuvable : ajoute MySQL ou MariaDB dans Services" } else { "pg_dump introuvable : ajoute PostgreSQL dans Services" })?) };
+    find(&app, &id)?;
     let app2 = app.clone();
+    let name = format!("{schema}.sql");
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app2.dialog().file().set_title("Dump SQL").set_file_name(name).add_filter("SQL", &["sql"]).blocking_save_file().and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked else { return Ok(None) };
+    dump_to(&app, &id, Some(&schema), &path, false).await?;
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+/// Dump d'une connexion dans `path`. MySQL : `schema` est la base ; PostgreSQL : le schéma (sinon toute la base).
+/// `whole` : base recréée entièrement à la restauration (`--add-drop-database`, `--clean`).
+pub(crate) async fn dump_to(app: &AppHandle, id: &str, schema: Option<&str>, path: &Path, whole: bool) -> Result<(), String> {
+    let c = find(app, id)?;
+    let d = c.driver.clone();
+    if d == "sqlite" {
+        let text = sqlite_dump(app, id).await?;
+        return fs::write(path, text).map_err(|e| e.to_string());
+    }
+    let tool = dump_tool(&d).ok_or(if d == "mysql" { "mysqldump introuvable : ajoute MySQL ou MariaDB dans Services" } else { "pg_dump introuvable : ajoute PostgreSQL dans Services" })?;
+    if d == "mysql" && schema.is_none() {
+        return Err("choisis la base dans la connexion".into());
+    }
+    let (app, path, schema) = (app.clone(), path.to_path_buf(), schema.map(String::from));
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(path) = app2.dialog().file().set_title("Dump SQL").set_file_name(format!("{schema}.sql")).add_filter("SQL", &["sql"]).blocking_save_file().and_then(|p| p.into_path().ok()) else {
-            return Ok(None);
-        };
-        if let Some(text) = sqlite_dump {
-            fs::write(&path, text).map_err(|e| e.to_string())?;
-            return Ok(Some(path.to_string_lossy().to_string()));
-        }
-        let (host, port) = endpoint(&app2, &c)?;
+        let (host, port) = endpoint(&app, &c)?;
         let password = if c.has_password { secrets::get(&secret_key(&c.id)) } else { None };
-        let mut cmd = Command::new(tool.unwrap());
+        let mut cmd = Command::new(tool);
         if d == "mysql" {
             cmd.arg(format!("--host={host}")).arg(format!("--port={port}")).arg(format!("--user={}", c.user)).args(["--single-transaction", "--routines"]);
-            cmd.arg(format!("--result-file={}", path.display())).arg("--databases").arg(&schema);
+            if whole {
+                cmd.arg("--add-drop-database");
+            }
+            cmd.arg(format!("--result-file={}", path.display())).arg("--databases").arg(schema.as_deref().unwrap_or_default());
             // Mot de passe par variable d'environnement : jamais sur la ligne de commande
             if let Some(p) = &password {
                 cmd.env("MYSQL_PWD", p);
             }
         } else {
             cmd.arg("-h").arg(&host).arg("-p").arg(port.to_string()).arg("-U").arg(&c.user).arg("--no-password");
-            cmd.arg("-d").arg(c.database.as_deref().unwrap_or("postgres")).arg("-n").arg(&schema).arg("-f").arg(&path);
+            cmd.arg("-d").arg(c.database.as_deref().unwrap_or("postgres")).arg("-f").arg(&path);
+            if let Some(s) = &schema {
+                cmd.arg("-n").arg(s);
+            }
+            if whole {
+                cmd.args(["--clean", "--if-exists"]);
+            }
             if let Some(p) = &password {
                 cmd.env("PGPASSWORD", p);
             }
@@ -996,10 +1020,139 @@ pub async fn db_dump(app: AppHandle, id: String, schema: String) -> Result<Optio
             let _ = fs::remove_file(&path);
             return Err(format!("Dump impossible : {}", String::from_utf8_lossy(&out.stderr).trim()));
         }
-        Ok(Some(path.to_string_lossy().to_string()))
+        Ok(())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ---------- Instantanés : sauvegarde avant une migration ou un test risqué, restaurée en un clic ----------
+
+/// Instantanés gardés par connexion ; les plus anciens sont supprimés.
+const SNAPSHOTS: usize = 10;
+
+#[derive(Serialize)]
+pub struct Snapshot {
+    name: String,
+    size: u64,
+    /// Secondes Unix.
+    time: u64,
+}
+
+fn snapshot_dir(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    find(app, id)?;
+    let dir: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).collect();
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("snapshots").join(dir))
+}
+
+/// Instantanés d'une connexion, du plus récent au plus ancien.
+#[tauri::command(async)]
+pub fn db_snapshots(app: AppHandle, id: String) -> Result<Vec<Snapshot>, String> {
+    let mut list: Vec<Snapshot> = fs::read_dir(snapshot_dir(&app, &id)?)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let m = e.metadata().ok().filter(|m| m.is_file())?;
+            let time = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+            Some(Snapshot { name: e.file_name().to_string_lossy().into_owned(), size: m.len(), time })
+        })
+        .collect();
+    list.sort_by_key(|s| std::cmp::Reverse(s.time));
+    Ok(list)
+}
+
+/// Prend un instantané de la base de la connexion (SQLite : copie du fichier).
+#[tauri::command]
+pub async fn db_snapshot(app: AppHandle, id: String) -> Result<Vec<Snapshot>, String> {
+    let c = find(&app, &id)?;
+    let dir = snapshot_dir(&app, &id)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    // Nom unique et triable ; la date affichée vient de la date du fichier
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+    if c.driver == "sqlite" {
+        let file = c.file.as_deref().ok_or("fichier SQLite non choisi")?;
+        fs::copy(file, dir.join(format!("{stamp}.sqlite"))).map_err(|e| e.to_string())?;
+    } else {
+        dump_to(&app, &id, c.database.as_deref(), &dir.join(format!("{stamp}.sql")), true).await?;
+    }
+    let list = db_snapshots(app, id)?;
+    for old in list.iter().skip(SNAPSHOTS) {
+        let _ = fs::remove_file(dir.join(&old.name));
+    }
+    Ok(list.into_iter().take(SNAPSHOTS).collect())
+}
+
+fn snapshot_file(app: &AppHandle, id: &str, name: &str) -> Result<PathBuf, String> {
+    let known = db_snapshots(app.clone(), id.to_string())?.iter().any(|s| s.name == name);
+    if !known {
+        return Err("instantané introuvable".into());
+    }
+    Ok(snapshot_dir(app, id)?.join(name))
+}
+
+#[tauri::command(async)]
+pub fn db_snapshot_delete(app: AppHandle, id: String, name: String) -> Result<(), String> {
+    fs::remove_file(snapshot_file(&app, &id, &name)?).map_err(|e| e.to_string())
+}
+
+/// Bases qu'on peut écraser : locales, sans tunnel SSH, hors lecture seule.
+fn restorable(c: &Connection) -> bool {
+    !c.read_only && c.ssh.is_none() && (c.driver == "sqlite" || is_local(&c.host))
+}
+
+/// Remet la base dans l'état de l'instantané. L'état actuel est d'abord sauvegardé dans un nouvel instantané.
+#[tauri::command]
+pub async fn db_snapshot_restore(app: AppHandle, id: String, name: String) -> Result<Vec<Snapshot>, String> {
+    let c = find(&app, &id)?;
+    if !restorable(&c) {
+        return Err("restauration réservée aux bases locales, hors lecture seule".into());
+    }
+    let file = snapshot_file(&app, &id, &name)?;
+    let client = if c.driver == "sqlite" {
+        None
+    } else {
+        let dump = dump_tool(&c.driver).ok_or("outil de la base introuvable : ajoute le service dans Services")?;
+        let names: &[&str] = if c.driver == "mysql" { &["mysql.exe", "mariadb.exe"] } else { &["psql.exe"] };
+        Some(names.iter().map(|n| dump.with_file_name(n)).find(|p| p.is_file()).ok_or("client SQL introuvable à côté de l'outil de dump")?)
+    };
+    db_snapshot(app.clone(), id.clone()).await?;
+    disconnect(&app, &id);
+    let app2 = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(client) = client else {
+            return fs::copy(&file, c.file.as_deref().unwrap_or_default()).map(|_| ()).map_err(|e| e.to_string());
+        };
+        let (host, port) = endpoint(&app2, &c)?;
+        let password = if c.has_password { secrets::get(&secret_key(&c.id)) } else { None };
+        let mut cmd = Command::new(client);
+        if c.driver == "mysql" {
+            // L'instantané contient DROP DATABASE / CREATE DATABASE / USE
+            cmd.arg(format!("--host={host}")).arg(format!("--port={port}")).arg(format!("--user={}", c.user));
+            cmd.stdin(fs::File::open(&file).map_err(|e| e.to_string())?);
+            if let Some(p) = &password {
+                cmd.env("MYSQL_PWD", p);
+            }
+        } else {
+            cmd.arg("-h").arg(&host).arg("-p").arg(port.to_string()).arg("-U").arg(&c.user).arg("--no-password");
+            cmd.arg("-d").arg(c.database.as_deref().unwrap_or("postgres")).args(["-v", "ON_ERROR_STOP=1", "-q", "-f"]).arg(&file);
+            cmd.stdin(Stdio::null());
+            if let Some(p) = &password {
+                cmd.env("PGPASSWORD", p);
+            }
+        }
+        cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+        services::win::no_window(&mut cmd);
+        let out = cmd.output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("Restauration impossible : {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    disconnect(&app, &id);
+    db_snapshots(app, id)
 }
 
 /// Dump SQLite : schéma de sqlite_master, puis les lignes en littéraux SQL (`quote()` garde les blobs).

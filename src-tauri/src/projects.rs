@@ -5,6 +5,7 @@
 //! l'éditeur d'une liste d'exécutables détectés ici, les services de `services.json`. Le frontend ne
 //! donne que des ids, un nom, une URL http(s) et des ids de profil.
 
+use std::collections::HashMap;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -402,6 +403,183 @@ pub fn project_env_read(app: AppHandle, id: String, name: String) -> Result<Stri
         return Err("fichier trop gros".into());
     }
     String::from_utf8(bytes).map_err(|_| "fichier dans un encodage autre que UTF-8".into())
+}
+
+// ---------- Rendu : zip du projet ----------
+
+/// Dossiers jamais rendus quand le projet n'est pas un dépôt Git (dépendances, compilation, caches, IDE).
+const SKIP_DIRS: [&str; 12] = ["node_modules", "vendor", "target", ".git", ".idea", ".vs", ".vscode", "__pycache__", ".venv", "venv", "dist", "build"];
+const SKIP_PATHS: [&str; 4] = ["var/cache", "var/log", "storage/logs", "storage/framework"];
+
+/// `.env`, `.env.local`… : secrets ; `.env.example` / `.env.dist` sont des modèles et partent avec le rendu.
+fn is_secret_env(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.starts_with(".env") && !matches!(name, ".env.example" | ".env.dist" | ".env.sample" | ".env.template")
+}
+
+/// Fichiers à rendre (chemins relatifs avec `/`). Dépôt Git : fichiers suivis, plus les nouveaux non ignorés
+/// (sauf `.env*`) ; sinon tout le dossier sans dépendances, caches ni `.env*`.
+fn deliverable_files(dir: &Path) -> Vec<String> {
+    let list = |args: &[&str]| git(dir, args).map(|out| out.split('\0').filter(|f| !f.is_empty() && dir.join(f).is_file()).map(String::from).collect::<Vec<_>>());
+    if let Some(mut files) = list(&["ls-files", "-z", "--cached"]) {
+        files.extend(list(&["ls-files", "-z", "--others", "--exclude-standard"]).unwrap_or_default().into_iter().filter(|f| !is_secret_env(f)));
+        files.sort();
+        files.dedup();
+        return files;
+    }
+    let mut files = Vec::new();
+    let mut stack = vec![PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        for e in fs::read_dir(dir.join(&rel)).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = if rel.as_os_str().is_empty() { name.clone() } else { format!("{}/{name}", rel.to_string_lossy().replace('\\', "/")) };
+            match e.file_type() {
+                Ok(t) if t.is_dir() && !SKIP_DIRS.contains(&name.as_str()) && !SKIP_PATHS.contains(&path.as_str()) => stack.push(PathBuf::from(&path)),
+                Ok(t) if t.is_file() && !is_secret_env(&path) => files.push(path),
+                _ => {}
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Zip prêt à rendre : `<dossier>/…` avec les fichiers du projet, et `database.sql` si demandé. Renvoie le chemin.
+#[tauri::command]
+pub async fn project_export_zip(app: AppHandle, id: String, with_db: bool) -> Result<Option<String>, String> {
+    let p = find(&app, &id)?;
+    let dir = PathBuf::from(&p.path);
+    let root = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.name.clone());
+    let app2 = app.clone();
+    let name = format!("{root}.zip");
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app2.dialog().file().set_title("Zip du rendu").set_file_name(name).add_filter("Zip", &["zip"]).blocking_save_file().and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(dest) = picked else { return Ok(None) };
+
+    let dump = match (with_db, &p.database) {
+        (true, Some(db)) => {
+            let schema = crate::databases::load(&app)?.into_iter().find(|c| &c.id == db).and_then(|c| c.database);
+            let file = std::env::temp_dir().join(format!("ruche-rendu-{}.sql", std::process::id()));
+            crate::databases::dump_to(&app, db, schema.as_deref(), &file, false).await?;
+            Some(file)
+        }
+        (true, None) => return Err("aucune base liée au projet".into()),
+        _ => None,
+    };
+
+    let result = tauri::async_runtime::spawn_blocking({
+        let (dest, dump) = (dest.clone(), dump.clone());
+        move || write_zip(&dir, &root, &dest, dump.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Some(f) = dump {
+        let _ = fs::remove_file(f);
+    }
+    result.map(|_| Some(dest.to_string_lossy().into_owned()))
+}
+
+fn write_zip(dir: &Path, root: &str, dest: &Path, dump: Option<&Path>) -> Result<(), String> {
+    use zip::write::SimpleFileOptions;
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).large_file(true);
+    let mut zip = zip::ZipWriter::new(fs::File::create(dest).map_err(|e| e.to_string())?);
+    let mut add = |name: String, path: &Path| -> Result<(), String> {
+        zip.start_file(name, opts).map_err(|e| e.to_string())?;
+        std::io::copy(&mut fs::File::open(path).map_err(|e| format!("{} : {e}", path.display()))?, &mut zip).map(|_| ()).map_err(|e| e.to_string())
+    };
+    for f in deliverable_files(dir) {
+        add(format!("{root}/{f}"), &dir.join(&f))?;
+    }
+    if let Some(d) = dump {
+        add(format!("{root}/database.sql"), d)?;
+    }
+    zip.finish().map(|_| ()).map_err(|e| e.to_string())
+}
+
+// ---------- Erreurs PHP : journaux suivis pendant qu'on travaille sur le projet ----------
+
+/// Journaux surveillés : ceux du projet (Symfony, Laravel…), `logs/error.log` d'Apache et
+/// `logs/php_error_log` de PHP (XAMPP), pour les services configurés et le PHP du projet.
+fn error_logs(app: &AppHandle, p: &Project) -> Vec<PathBuf> {
+    let dir = Path::new(&p.path);
+    let mut files: Vec<PathBuf> = log_files(dir).into_iter().map(|f| dir.join(f)).collect();
+    let mut php_dirs: Vec<PathBuf> = p.php.as_deref().and_then(|x| Path::new(x).parent()).map(Path::to_path_buf).into_iter().collect();
+    for s in services::load_config(app).map(|c| c.services).unwrap_or_default() {
+        let Some(bin) = s.binary.as_deref().map(Path::new) else { continue };
+        match s.kind.as_str() {
+            "apache" => {
+                if let Some(root) = bin.parent().and_then(Path::parent) {
+                    files.push(root.join(r"logs\error.log"));
+                    php_dirs.extend(root.parent().map(|x| x.join("php")));
+                }
+            }
+            "php" => php_dirs.extend(bin.parent().map(Path::to_path_buf)),
+            _ => {}
+        }
+    }
+    files.extend(php_dirs.iter().map(|d| d.join(r"logs\php_error_log")));
+    files.sort();
+    files.dedup();
+    files.retain(|f| f.is_file());
+    files
+}
+
+#[derive(Serialize)]
+pub struct ErrorTail {
+    /// Lignes complètes ajoutées depuis le dernier appel, par fichier.
+    lines: Vec<String>,
+    /// Position de lecture de chaque fichier, à renvoyer au prochain appel.
+    from: HashMap<String, u64>,
+}
+
+/// Nouvelles lignes des journaux d'erreurs. Un fichier encore inconnu est lu à partir de sa fin.
+#[tauri::command(async)]
+pub fn project_error_tail(app: AppHandle, id: String, from: HashMap<String, u64>) -> Result<ErrorTail, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    const MAX: u64 = 256 * 1024;
+    let p = find(&app, &id)?;
+    let mut tail = ErrorTail { lines: Vec::new(), from: HashMap::new() };
+    for file in error_logs(&app, &p) {
+        let key = file.to_string_lossy().into_owned();
+        let Ok(mut f) = fs::File::open(&file) else { continue };
+        let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut pos = match from.get(&key) {
+            None => size,
+            Some(&x) if x > size => 0, // fichier vidé ou remplacé
+            Some(&x) => x,
+        };
+        pos = pos.max(size.saturating_sub(MAX));
+        let mut buf = Vec::new();
+        if size > pos && f.seek(SeekFrom::Start(pos)).is_ok() {
+            let _ = f.by_ref().take(size - pos).read_to_end(&mut buf);
+        }
+        // Dernière ligne en cours d'écriture : relue au prochain appel
+        let end = buf.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        tail.lines.extend(String::from_utf8_lossy(&buf[..end]).lines().filter(|l| !l.trim().is_empty()).map(String::from));
+        tail.from.insert(key, pos + end as u64);
+    }
+    Ok(tail)
+}
+
+/// Ouvre un fichier du projet à une ligne dans l'éditeur du projet (erreur PHP, trace…).
+#[tauri::command(async)]
+pub fn project_open_at(app: AppHandle, id: String, file: String, line: u32) -> Result<(), String> {
+    let p = find(&app, &id)?;
+    let root = fs::canonicalize(&p.path).map_err(|e| e.to_string())?;
+    let target = fs::canonicalize(&file).map_err(|_| format!("{file} introuvable"))?;
+    let rel = target.strip_prefix(&root).map_err(|_| "fichier hors du dossier du projet".to_string())?;
+    let path = Path::new(&p.path).join(rel);
+    let editor = p.editor.as_deref().ok_or("aucun éditeur choisi")?;
+    let mut cmd = Command::new(editor_exe(editor).ok_or("éditeur introuvable sur ce PC")?);
+    if editor == "vscode" {
+        cmd.arg(&p.path).arg("-g").arg(format!("{}:{line}", path.display()));
+    } else {
+        cmd.arg("--line").arg(line.max(1).to_string()).arg(&path);
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 // ---------- Logs des fichiers du projet ----------
@@ -916,6 +1094,27 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dossier sans Git : dépendances, caches et `.env` restent hors du zip ; le zip contient le reste.
+    #[test]
+    fn deliverable_zip() {
+        let dir = std::env::temp_dir().join(format!("ruche-zip-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        for f in ["index.php", "src/App.php", ".env", ".env.example", "vendor/a.php", "var/cache/x", "var/data.txt", "node_modules/b.js"] {
+            fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+            fs::write(dir.join(f), f).unwrap();
+        }
+        assert_eq!(deliverable_files(&dir), [".env.example", "index.php", "src/App.php", "var/data.txt"]);
+        let dest = dir.with_extension("zip");
+        write_zip(&dir, "rendu", &dest, Some(&dir.join("index.php"))).unwrap();
+        let zip = zip::ZipArchive::new(fs::File::open(&dest).unwrap()).unwrap();
+        let mut names: Vec<&str> = zip.file_names().collect();
+        names.sort();
+        assert_eq!(names, ["rendu/.env.example", "rendu/database.sql", "rendu/index.php", "rendu/src/App.php", "rendu/var/data.txt"]);
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_file(dest);
+        assert!(is_secret_env("config/.env.local") && !is_secret_env(".env.dist"));
+    }
 
     #[test]
     fn env_names() {

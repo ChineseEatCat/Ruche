@@ -1,3 +1,4 @@
+import { scanLines } from "../projects/errors";
 import { listen } from "@tauri-apps/api/event";
 import { getState, setState, toast, type State } from "../../lib/store";
 import {
@@ -62,6 +63,7 @@ export const listenServices = () => [
   listen<ServiceStatus[]>("service-status", ({ payload }) => setState({ serviceStatus: payload })),
   listen<{ id: string; line: string }>("service-log", ({ payload: { id, line } }) => {
     const lines = getState().serviceLogs[id] ?? [];
+    scanLines([line]); // erreurs de php -S
     setState((s) => ({ serviceLogs: { ...s.serviceLogs, [id]: [...lines.slice(-(MAX_LINES - 1)), line] } }));
   }),
 ];

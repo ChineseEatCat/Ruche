@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, CalendarClock, Code2, Database, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
+  AlertTriangle, Bug, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { navigate, setState, toast, useApp } from "../../lib/store";
 import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
@@ -23,12 +23,15 @@ import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
 import { deadlines, dueIn } from "../agenda/agenda";
 import { noteCreate } from "../../lib/tauri";
+import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, type DbSnapshot } from "../../lib/tauri";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
 const btn =
   "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
 const primary = `${btn} border-accent bg-accent text-white hover:bg-accent hover:brightness-110`;
 const input = "h-[34px] px-3 rounded-[8px] border border-border bg-bg text-text outline-none focus:border-border-strong";
 const label = "text-[11px] font-semibold uppercase tracking-[.06em] text-text-3";
+const PHP_KINDS = ["php", "symfony", "laravel"];
 
 function Card({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -75,6 +78,154 @@ function EnvDbCard({ p }: { p: Project }) {
         Créer la connexion
       </button>
     </section>
+  );
+}
+
+/** Zip prêt à déposer : fichiers du projet sans dépendances, caches ni .env ; base liée en option. */
+function ZipButton({ p, hasDb }: { p: Project; hasDb: boolean }) {
+  const [withDb, setWithDb] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const run = () => {
+    setBusy(true);
+    projectExportZip(p.id, hasDb && withDb)
+      .then(
+        (path) => {
+          if (!path) return;
+          toast("Zip du rendu créé");
+          revealItemInDir(path);
+        },
+        (e) => toast(String(e)),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <button className={btn} disabled={busy} onClick={run} title="Fichiers du projet sans node_modules, vendor, caches ni .env">
+        <FileArchive size={15} />
+        {busy ? "Création du zip…" : "Zip du rendu"}
+      </button>
+      {hasDb && (
+        <label className="flex items-center gap-1.5 text-[13px] text-text-2 cursor-pointer">
+          <input type="checkbox" checked={withDb} onChange={(e) => setWithDb(e.target.checked)} />
+          avec la base
+        </label>
+      )}
+    </>
+  );
+}
+
+const size = (n: number) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} Ko` : `${(n / 1024 / 1024).toFixed(1)} Mo`);
+
+/** Instantanés de la base liée : avant une migration ou un test risqué, restaurés en un clic. */
+function SnapshotsCard({ db }: { db: string }) {
+  const [list, setList] = useState<DbSnapshot[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  useEffect(() => {
+    dbSnapshots(db).then(setList, () => setList([]));
+  }, [db]);
+  const act = (key: string, fn: () => Promise<DbSnapshot[] | void>, done: string) => {
+    setBusy(key);
+    setConfirm(null);
+    fn()
+      .then((l) => {
+        if (l) setList(l);
+        else dbSnapshots(db).then(setList);
+        toast(done);
+      })
+      .catch((e) => toast(String(e)))
+      .finally(() => setBusy(null));
+  };
+  return (
+    <Card
+      title="Instantanés de la base"
+      action={
+        <button className="inline-flex items-center gap-1.5 text-[13px] text-text-2 hover:text-text disabled:opacity-40" disabled={!!busy} onClick={() => act("new", () => dbSnapshot(db), "Instantané pris")}>
+          <Camera size={14} />
+          {busy === "new" ? "Sauvegarde…" : "Prendre un instantané"}
+        </button>
+      }
+    >
+      {!list?.length ? (
+        <p className="text-text-3">Avant une migration ou un test risqué, prends un instantané : tu pourras remettre la base dans cet état en un clic. Les 10 derniers sont gardés.</p>
+      ) : (
+        <div className="flex flex-col">
+          {list.map((s) => (
+            <div key={s.name} className="group flex items-center gap-3 h-8">
+              <History size={14} className="text-text-3 flex-none" />
+              <span className="flex-1">{new Date(s.time * 1000).toLocaleString("fr-FR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+              <span className="text-[12.5px] text-text-3">{size(s.size)}</span>
+              {confirm === s.name ? (
+                <span className="flex items-center gap-3 text-[13px]">
+                  <span className="text-text-2">Remplacer la base ? L'état actuel est sauvegardé avant.</span>
+                  <button className="font-semibold text-red hover:underline" onClick={() => act(s.name, () => dbSnapshotRestore(db, s.name), "Base restaurée")}>
+                    Restaurer
+                  </button>
+                  <button className="text-text-2 hover:underline" onClick={() => setConfirm(null)}>
+                    Annuler
+                  </button>
+                </span>
+              ) : busy === s.name ? (
+                <span className="text-[13px] text-text-2">Restauration…</span>
+              ) : (
+                <>
+                  <button className="text-[13px] text-text-2 hover:text-text disabled:opacity-40" disabled={!!busy} onClick={() => setConfirm(s.name)}>
+                    Restaurer
+                  </button>
+                  <button className="text-text-3 hover:text-red opacity-0 group-hover:opacity-100" title="Supprimer" disabled={!!busy} onClick={() => act(s.name, () => dbSnapshotDelete(db, s.name), "Instantané supprimé")}>
+                    <Trash2 size={14} />
+                  </button>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Erreurs PHP relevées pendant que le projet est en cours : clic pour ouvrir le fichier à la ligne. */
+function ErrorsCard({ p }: { p: Project }) {
+  const all = useApp((s) => s.phpErrors);
+  const working = useApp((s) => s.workingOn?.id === p.id);
+  const errors = useMemo(() => all.filter((e) => e.projectId === p.id), [all, p.id]);
+  return (
+    <Card
+      title="Erreurs PHP"
+      action={
+        !!errors.length && (
+          <button className="text-[13px] text-text-2 hover:text-text" onClick={() => setState((s) => ({ phpErrors: s.phpErrors.filter((e) => e.projectId !== p.id) }))}>
+            Effacer
+          </button>
+        )
+      }
+    >
+      {!errors.length ? (
+        <p className="text-text-3">
+          {working ? "Aucune erreur pour l'instant. " : "Suivies quand le projet est en cours (« Lancer »). "}
+          Les journaux du projet, d'Apache et de PHP sont lus : une erreur fatale t'envoie une notification.
+        </p>
+      ) : (
+        <div className="flex flex-col">
+          {errors.map((e) => {
+            const rel = e.file.slice(p.path.length).replace(/^[\\/]/, "");
+            return (
+              <button key={e.id} className="flex items-start gap-3 py-1.5 px-2 -mx-2 rounded-[6px] text-left hover:bg-hover" title="Ouvrir dans l'éditeur à cette ligne" onClick={() => projectOpenAt(p.id, e.file, e.line).catch((x) => toast(String(x)))}>
+                <Bug size={14} className="text-red flex-none mt-[3px]" />
+                <span className="flex-1 min-w-0">
+                  <span className="block truncate">{e.message}</span>
+                  <span className="block text-[12.5px] text-text-3 truncate">
+                    {rel}:{e.line}
+                  </span>
+                </span>
+                <span className="text-[12.5px] text-text-3">{new Date(e.time).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -798,6 +949,7 @@ function ProjectDetail({ p }: { p: Project }) {
           <SquareTerminal size={15} />
           Invite de commandes
         </button>
+        <ZipButton p={p} hasDb={hasDb} />
         <div className="flex-1" />
         {confirm ? (
           <div className="flex items-center gap-3 text-[13px]">
@@ -835,6 +987,13 @@ function ProjectDetail({ p }: { p: Project }) {
       </div>
 
       <DeadlinesCard p={p} />
+
+      {(PHP_KINDS.includes(p.kind) || hasDb) && (
+        <div className={`grid gap-4 ${PHP_KINDS.includes(p.kind) && hasDb ? "grid-cols-2 max-[1100px]:grid-cols-1" : ""}`}>
+          {PHP_KINDS.includes(p.kind) && <ErrorsCard p={p} />}
+          {hasDb && <SnapshotsCard key={p.database!} db={p.database!} />}
+        </div>
+      )}
 
       {info?.git && <GitPanel key={p.id} p={p} reload={inspect} />}
 
