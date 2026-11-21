@@ -1,4 +1,6 @@
 mod tools;
+mod precheck;
+mod presentation;
 mod tunnels;
 mod updater;
 mod agenda;
@@ -87,6 +89,9 @@ pub fn run() {
             projects::project_export_zip,
             projects::project_error_tail,
             projects::project_open_at,
+            precheck::project_precheck,
+            presentation::project_http_check,
+            presentation::project_present,
             updater::update_check,
             updater::update_install,
             projects::projects_pending,

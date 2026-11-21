@@ -234,6 +234,8 @@ interface Session {
   tunnels: TunnelInfo[];
   /** Erreurs PHP relevées dans les journaux du projet en cours (les plus récentes d'abord). */
   phpErrors: PhpError[];
+  /** Soutenance en cours : projet, début (ms) et état de « Ne pas déranger » à remettre à la fin. */
+  presentation: { projectId: string; start: number; dnd: boolean } | null;
   /** Lancement en attente : commits distants à récupérer, dépendances à réinstaller ou port déjà pris. */
   launchCheck: LaunchCheck | null;
   /** Fermeture en attente : projets avec du travail non poussé. */
@@ -276,7 +278,7 @@ interface Session {
 
 export type State = Data & Session;
 
-let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, tunnels: [], phpErrors: [], quitCheck: null, launchCheck: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null };
+let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, tunnels: [], phpErrors: [], presentation: null, quitCheck: null, launchCheck: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null };
 let disk: Store | null = null;
 const listeners = new Set<() => void>();
 

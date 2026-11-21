@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, Bug, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
+  AlertTriangle, Bug, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
-import { navigate, setState, toast, useApp } from "../../lib/store";
+import { getState, navigate, setState, toast, useApp } from "../../lib/store";
 import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
 import {
   addProject, ago, installedEditors, projectFields as fields, KIND_LABELS, launchProject, npmKey, npmRunning, restartProject, stopProject, openEditor, openFolder, profileProjects,
@@ -23,8 +23,9 @@ import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
 import { deadlines, dueIn } from "../agenda/agenda";
 import { noteCreate } from "../../lib/tauri";
-import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, type DbSnapshot } from "../../lib/tauri";
+import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { elapsed, endPresentation, startPresentation } from "./presentation";
 
 const btn =
   "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -81,36 +82,216 @@ function EnvDbCard({ p }: { p: Project }) {
   );
 }
 
-/** Zip prêt à déposer : fichiers du projet sans dépendances, caches ni .env ; base liée en option. */
-function ZipButton({ p, hasDb }: { p: Project; hasDb: boolean }) {
+/** Ouvre un fichier du projet (chemin relatif avec `/`) à une ligne dans l'éditeur. */
+const openAt = (p: Project, file: string, line: number) =>
+  projectOpenAt(p.id, `${p.path.replace(/[\\/]$/, "")}\\${file.replace(/\//g, "\\")}`, line).catch((e) => toast(String(e)));
+
+/** Préparer le rendu : vérification (debug oublié, secrets, README, Git, composer) puis zip prêt à déposer. */
+function DeliveryCard({ p, hasDb }: { p: Project; hasDb: boolean }) {
+  const [findings, setFindings] = useState<PrecheckFinding[] | null>(null);
+  const [busy, setBusy] = useState<"check" | "zip" | null>(null);
   const [withDb, setWithDb] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const run = () => {
-    setBusy(true);
-    projectExportZip(p.id, hasDb && withDb)
-      .then(
-        (path) => {
-          if (!path) return;
-          toast("Zip du rendu créé");
-          revealItemInDir(path);
-        },
-        (e) => toast(String(e)),
-      )
-      .finally(() => setBusy(false));
+  const errors = findings?.filter((f) => f.level === "error").length ?? 0;
+
+  const check = async () => {
+    setBusy("check");
+    const list = await projectPrecheck(p.id).catch((e) => (toast(String(e)), null));
+    setFindings(list);
+    setBusy(null);
+    return list;
   };
+  const zip = async () => {
+    // Première fois : on vérifie d'abord ; s'il y a des erreurs, le bouton devient « Créer le zip quand même »
+    if (!findings) {
+      const list = await check();
+      if (!list || list.some((f) => f.level === "error")) return;
+    }
+    setBusy("zip");
+    try {
+      const path = await projectExportZip(p.id, hasDb && withDb);
+      if (path) {
+        toast("Zip du rendu créé");
+        revealItemInDir(path);
+      }
+    } catch (e) {
+      toast(String(e));
+    }
+    setBusy(null);
+  };
+
   return (
-    <>
-      <button className={btn} disabled={busy} onClick={run} title="Fichiers du projet sans node_modules, vendor, caches ni .env">
-        <FileArchive size={15} />
-        {busy ? "Création du zip…" : "Zip du rendu"}
-      </button>
-      {hasDb && (
-        <label className="flex items-center gap-1.5 text-[13px] text-text-2 cursor-pointer">
-          <input type="checkbox" checked={withDb} onChange={(e) => setWithDb(e.target.checked)} />
-          avec la base
-        </label>
+    <Card title="Préparer le rendu">
+      <div className="flex flex-wrap items-center gap-2">
+        <button className={btn} disabled={!!busy} onClick={check}>
+          <ShieldCheck size={15} />
+          {busy === "check" ? "Vérification…" : "Vérifier"}
+        </button>
+        <button className={btn} disabled={!!busy} onClick={zip} title="Fichiers du projet sans node_modules, vendor, caches ni .env">
+          <FileArchive size={15} />
+          {busy === "zip" ? "Création du zip…" : errors ? "Créer le zip quand même" : "Zip du rendu"}
+        </button>
+        {hasDb && (
+          <label className="flex items-center gap-1.5 text-[13px] text-text-2 cursor-pointer">
+            <input type="checkbox" checked={withDb} onChange={(e) => setWithDb(e.target.checked)} />
+            avec la base
+          </label>
+        )}
+      </div>
+      {findings === null ? (
+        <p className="mt-3 text-text-3">Avant de rendre : debug oublié (dd, var_dump, console.log), mot de passe ou clé dans le code, README, travail non poussé, composer.json.</p>
+      ) : !findings.length ? (
+        <p className="mt-3 flex items-center gap-2 text-green">
+          <CheckCircle2 size={15} />
+          Rien à signaler.
+        </p>
+      ) : (
+        <div className="mt-3 flex flex-col">
+          {findings.map((f, i) => {
+            const Icon = f.level === "error" ? XCircle : AlertTriangle;
+            const body = (
+              <>
+                <Icon size={14} className={`flex-none mt-[3px] ${f.level === "error" ? "text-red" : "text-yellow"}`} />
+                <span className="flex-1 min-w-0">
+                  <span className="block">{f.title}</span>
+                  {f.file && (
+                    <span className="block text-[12.5px] text-text-3 truncate">
+                      {f.file}
+                      {f.line ? `:${f.line}` : ""}
+                    </span>
+                  )}
+                </span>
+              </>
+            );
+            return f.file ? (
+              <button key={i} className="flex items-start gap-3 py-1 px-2 -mx-2 rounded-[6px] text-left hover:bg-hover" title="Ouvrir dans l'éditeur" onClick={() => openAt(p, f.file!, f.line ?? 1)}>
+                {body}
+              </button>
+            ) : (
+              <div key={i} className="flex items-start gap-3 py-1">
+                {body}
+              </div>
+            );
+          })}
+        </div>
       )}
-    </>
+    </Card>
+  );
+}
+
+type Check = { label: string; ok: boolean | null; detail?: string };
+
+/** Soutenance : vérifie que tout répond, remet une base de démo, puis présente le projet sans être dérangé. */
+function PresentationCard({ p, hasDb }: { p: Project; hasDb: boolean }) {
+  const presentation = useApp((s) => s.presentation);
+  const config = useApp((s) => s.servicesConfig);
+  const [checks, setChecks] = useState<Check[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [snapshots, setSnapshots] = useState<DbSnapshot[]>([]);
+  const [demo, setDemo] = useState("");
+  const [, tick] = useState(0);
+  const active = presentation?.projectId === p.id;
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [active]);
+
+  const verify = async () => {
+    const s = getState();
+    const list: Check[] = p.services.map((id) => ({
+      label: config?.services.find((c) => c.id === id)?.name ?? id,
+      ok: s.serviceStatus.some((x) => x.id === id && x.state === "running"),
+    }));
+    if (hasDb) list.push(await dbTest(p.database!).then(() => ({ label: "Base de données", ok: true }), (e) => ({ label: "Base de données", ok: false, detail: String(e) })));
+    if (p.localUrl)
+      list.push(
+        await projectHttpCheck(p.id).then(
+          (code) => ({ label: p.localUrl!, ok: code < 400, detail: code < 400 ? undefined : `erreur ${code}` }),
+          (e) => ({ label: p.localUrl!, ok: false, detail: String(e) }),
+        ),
+      );
+    setChecks(list);
+  };
+  const prepare = async () => {
+    setBusy(true);
+    if (getState().workingOn?.id !== p.id) await launchProject(p);
+    if (hasDb) dbSnapshots(p.database!).then(setSnapshots, () => {});
+    // Les services mettent quelques secondes à démarrer
+    if (getState().workingOn?.id === p.id) {
+      await new Promise((r) => setTimeout(r, 2500));
+      await verify();
+    }
+    setBusy(false);
+  };
+  const begin = async () => {
+    if (demo) {
+      setBusy(true);
+      const ok = await dbSnapshotRestore(p.database!, demo).then(() => true, (e) => (toast(String(e)), false));
+      setBusy(false);
+      if (!ok) return;
+    }
+    startPresentation(p);
+    setChecks(null);
+  };
+
+  if (active)
+    return (
+      <Card title="Soutenance">
+        <div className="flex items-center gap-4">
+          <span className="text-[26px] font-bold tabular-nums">{elapsed(presentation.start)}</span>
+          <span className="flex-1 text-text-3">« Ne pas déranger » est actif. Alt+F4 ferme la fenêtre plein écran.</span>
+          <button className={primary} onClick={endPresentation}>
+            Terminer la soutenance
+          </button>
+        </div>
+      </Card>
+    );
+
+  return (
+    <Card title="Soutenance">
+      {!checks ? (
+        <div className="flex items-center gap-3">
+          <p className="flex-1 text-text-3">Lance le projet, vérifie que les services, la base et l'adresse répondent, puis l'affiche en plein écran sans notifications.</p>
+          <button className={btn} disabled={busy} onClick={prepare}>
+            <Presentation size={15} />
+            {busy ? "Préparation…" : "Préparer la soutenance"}
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col">
+            {checks.map((c) => (
+              <div key={c.label} className="flex items-center gap-2.5 h-7">
+                {c.ok ? <CheckCircle2 size={15} className="text-green flex-none" /> : <XCircle size={15} className="text-red flex-none" />}
+                <span className="truncate">{c.label}</span>
+                {c.detail && <span className="text-[12.5px] text-text-3 truncate">{c.detail}</span>}
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasDb && snapshots.length > 0 && (
+              <select className={input} value={demo} onChange={(e) => setDemo(e.target.value)}>
+                <option value="">Base dans son état actuel</option>
+                {snapshots.map((s) => (
+                  <option key={s.name} value={s.name}>
+                    Remettre l'instantané du {new Date(s.time * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="flex-1" />
+            <button className={btn} disabled={busy} onClick={() => verify()}>
+              <RefreshCw size={15} />
+              Revérifier
+            </button>
+            <button className={primary} disabled={busy} onClick={begin}>
+              <Presentation size={15} />
+              {busy ? "Restauration…" : "Commencer"}
+            </button>
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -949,7 +1130,6 @@ function ProjectDetail({ p }: { p: Project }) {
           <SquareTerminal size={15} />
           Invite de commandes
         </button>
-        <ZipButton p={p} hasDb={hasDb} />
         <div className="flex-1" />
         {confirm ? (
           <div className="flex items-center gap-3 text-[13px]">
@@ -987,6 +1167,11 @@ function ProjectDetail({ p }: { p: Project }) {
       </div>
 
       <DeadlinesCard p={p} />
+
+      <div className="grid gap-4 grid-cols-2 max-[1100px]:grid-cols-1">
+        <DeliveryCard key={p.id} p={p} hasDb={hasDb} />
+        <PresentationCard key={p.id} p={p} hasDb={hasDb} />
+      </div>
 
       {(PHP_KINDS.includes(p.kind) || hasDb) && (
         <div className={`grid gap-4 ${PHP_KINDS.includes(p.kind) && hasDb ? "grid-cols-2 max-[1100px]:grid-cols-1" : ""}`}>

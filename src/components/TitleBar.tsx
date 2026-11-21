@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Bell, Gauge, Lock, Minus, Square, WifiOff, X } from "lucide-react";
 import { endWork } from "../modules/projects/projects";
+import { elapsed, endPresentation } from "../modules/projects/presentation";
 import { navigate, setState, useApp } from "../lib/store";
 import Breadcrumbs from "./Breadcrumbs";
 import SearchBar from "./SearchBar";
@@ -43,6 +44,8 @@ export default function TitleBar() {
           Hors ligne
         </span>
       )}
+
+      <PresentationChip />
 
       {work && (
         <div className="flex items-center h-[30px] rounded-[6px] border border-border text-[12.5px] text-text-2">
@@ -102,5 +105,27 @@ export default function TitleBar() {
         </button>
       </div>
     </header>
+  );
+}
+
+/** Chrono de la soutenance en cours, avec le bouton pour la terminer. */
+function PresentationChip() {
+  const presentation = useApp((s) => s.presentation);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!presentation) return;
+    const t = setInterval(() => tick((x) => x + 1), 1000);
+    return () => clearInterval(t);
+  }, [presentation]);
+  if (!presentation) return null;
+  return (
+    <div className="flex items-center h-[30px] rounded-[6px] border border-accent/40 bg-accent-soft text-[12.5px] text-text">
+      <button className="h-full flex items-center gap-1.5 pl-2 pr-2.5 tabular-nums" title="Soutenance en cours" onClick={() => navigate({ module: "projects", sub: presentation.projectId })}>
+        Soutenance {elapsed(presentation.start)}
+      </button>
+      <button className="h-full px-2 border-l border-accent/40 text-text-2 hover:text-text" title="Terminer la soutenance" onClick={endPresentation}>
+        <Square size={10} />
+      </button>
+    </div>
   );
 }

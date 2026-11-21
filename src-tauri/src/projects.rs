@@ -243,7 +243,7 @@ fn default_editor(kind: &str) -> Option<String> {
 
 // ---------- Git ----------
 
-fn git(dir: &Path, args: &[&str]) -> Option<String> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git").arg("-C").arg(dir).args(args).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
@@ -419,7 +419,7 @@ fn is_secret_env(path: &str) -> bool {
 
 /// Fichiers à rendre (chemins relatifs avec `/`). Dépôt Git : fichiers suivis, plus les nouveaux non ignorés
 /// (sauf `.env*`) ; sinon tout le dossier sans dépendances, caches ni `.env*`.
-fn deliverable_files(dir: &Path) -> Vec<String> {
+pub(crate) fn deliverable_files(dir: &Path) -> Vec<String> {
     let list = |args: &[&str]| git(dir, args).map(|out| out.split('\0').filter(|f| !f.is_empty() && dir.join(f).is_file()).map(String::from).collect::<Vec<_>>());
     if let Some(mut files) = list(&["ls-files", "-z", "--cached"]) {
         files.extend(list(&["ls-files", "-z", "--others", "--exclude-standard"]).unwrap_or_default().into_iter().filter(|f| !is_secret_env(f)));

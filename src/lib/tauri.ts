@@ -424,6 +424,18 @@ export const projectExportZip = (id: string, withDb: boolean) => invoke<string |
 export const projectErrorTail = (id: string, from: Record<string, number>) => invoke<{ lines: string[]; from: Record<string, number> }>("project_error_tail", { id, from });
 export const projectOpenAt = (id: string, file: string, line: number) => invoke<void>("project_open_at", { id, file, line });
 
+/** Vérification avant rendu : `file` relatif au projet (`/`). */
+export interface PrecheckFinding {
+  level: "error" | "warning";
+  title: string;
+  file: string | null;
+  line: number | null;
+}
+export const projectPrecheck = (id: string) => invoke<PrecheckFinding[]>("project_precheck", { id });
+/** Mode soutenance : code HTTP de l'adresse locale, affichage en plein écran. */
+export const projectHttpCheck = (id: string) => invoke<number>("project_http_check", { id });
+export const projectPresent = (id: string) => invoke<void>("project_present", { id });
+
 /** Boîte à outils : logiciels du catalogue via winget, QR codes. */
 export interface PackageState {
   version: string | null;
