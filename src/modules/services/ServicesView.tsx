@@ -130,7 +130,7 @@ export default function ServicesView() {
   const name = config.services.find((s) => s.id === selected)?.name;
 
   return (
-    <div className="h-full flex flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <div className="flex items-center">
         <h1 className="flex-1 text-[26px] font-bold tracking-[-0.02em]">Services</h1>
         <button className={btn} onClick={() => navigate({ module: "settings" })}>
@@ -147,7 +147,7 @@ export default function ServicesView() {
 
       <TunnelCard />
 
-      <section className="flex-1 min-h-[240px] flex flex-col bg-surface border border-border rounded-[10px]">
+      <section className="h-[300px] flex flex-col bg-surface border border-border rounded-[10px]">
         <h2 className="px-4 py-2.5 border-b border-border text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">
           Logs · {name}
         </h2>

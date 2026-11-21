@@ -169,6 +169,8 @@ export interface ModuleDef {
   required?: boolean;
   /** Vue sans marges (webviews). */
   fullBleed?: boolean;
+  /** Vue à la hauteur de la fenêtre, avec son propre défilement (explorateur Databases). */
+  fit?: boolean;
 }
 
 export const modules: ModuleDef[] = [
@@ -256,7 +258,7 @@ export const modules: ModuleDef[] = [
     widgets: [{ id: "projects.recent", name: "Projets récents", icon: FolderGit2, defaultSize: "small", component: RecentProjectsWidget }],
   },
   {
-    id: "databases", name: "Databases", icon: Database, section: "dev", view: DatabasesView,
+    id: "databases", name: "Databases", icon: Database, section: "dev", view: DatabasesView, fit: true,
     children: (d) => profileConnections(d as State).map((c) => ({ ...c, icon: dbIcon(c.id) })),
   },
   {
