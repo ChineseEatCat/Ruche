@@ -383,6 +383,29 @@ export interface SystemSettings {
   /** Raccourci global : "Alt+Space", "Ctrl+Alt+Space", "Ctrl+Shift+Space" ou "" (aucun). */
   shortcut: string;
 }
+/** Partage sur Internet (tunnels Pinggy / ngrok). */
+export type TunnelProvider = "pinggy" | "ngrok";
+export interface TunnelConfig {
+  provider: TunnelProvider;
+  ngrokPath: string | null;
+  tokens: Record<TunnelProvider, boolean>;
+}
+export interface TunnelInfo {
+  id: string;
+  provider: TunnelProvider;
+  label: string;
+  projectId: string | null;
+  port: number;
+  url: string;
+}
+export const tunnelConfig = () => invoke<TunnelConfig>("tunnel_config");
+export const tunnelSetProvider = (provider: TunnelProvider) => invoke<void>("tunnel_set_provider", { provider });
+export const tunnelPickNgrok = () => invoke<TunnelConfig>("tunnel_pick_ngrok");
+export const tunnelSetToken = (provider: TunnelProvider, token: string | null) => invoke<void>("tunnel_set_token", { provider, token });
+export const tunnelStart = (target: { project?: string; port?: number }) => invoke<TunnelInfo>("tunnel_start", target);
+export const tunnelStop = (id: string) => invoke<void>("tunnel_stop", { id });
+export const tunnelList = () => invoke<TunnelInfo[]>("tunnel_list");
+
 /** Mises à jour depuis les releases GitHub : null si Ruche est à jour. */
 export const updateCheck = () => invoke<{ version: string; notes: string | null } | null>("update_check");
 export const updateInstall = () => invoke<void>("update_install");

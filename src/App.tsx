@@ -11,6 +11,7 @@ import StatsPanel from "./components/StatsPanel";
 import NotificationPanel from "./modules/notifications/NotificationPanel";
 import { listenWebStates } from "./modules/webspaces/targets";
 import { listenServices } from "./modules/services/services";
+import { listenTunnels } from "./modules/services/tunnels";
 import NodePrompt, { LaunchCheck } from "./modules/projects/NodePrompt";
 import SpaceDialog from "./modules/webspaces/SpaceDialog";
 import DropDialog from "./components/DropDialog";
@@ -31,7 +32,7 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", onKey);
-    const unlisten = [listenRustNotifications(), listenWebStates(), ...listenServices()];
+    const unlisten = [listenRustNotifications(), listenWebStates(), ...listenServices(), listenTunnels()];
     if (!import.meta.env.DEV)
       setTimeout(() => {
         updateCheck().then((u) => u && notify({ module: "settings", title: `Ruche ${u.version} est disponible`, body: "Paramètres > Système pour l'installer.", action: { module: "settings" } }), () => {});

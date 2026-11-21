@@ -1,3 +1,4 @@
+mod tunnels;
 mod updater;
 mod agenda;
 mod apps;
@@ -68,6 +69,13 @@ pub fn run() {
             system::app_quit,
             system::quit_cancel,
             system::network_online,
+            tunnels::tunnel_config,
+            tunnels::tunnel_set_provider,
+            tunnels::tunnel_pick_ngrok,
+            tunnels::tunnel_set_token,
+            tunnels::tunnel_start,
+            tunnels::tunnel_stop,
+            tunnels::tunnel_list,
             updater::update_check,
             updater::update_install,
             projects::projects_pending,
@@ -206,6 +214,7 @@ pub fn run() {
         .manage(github::Login::default())
         .manage(drop::Dropped::default())
         .manage(lock::Attempts::default())
+        .manage(tunnels::Tunnels::default())
         // Fichiers déposés sur l'interface (les sites intégrés reçoivent eux-mêmes les leurs)
         .on_webview_event(|wv, e| {
             if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = e {

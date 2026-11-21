@@ -3,6 +3,7 @@ import { AlertTriangle, Play, RotateCw, Settings, Square } from "lucide-react";
 import { navigate, toast, useApp } from "../../lib/store";
 import { killPortOwner, portOwner, type ProcessInfo, type ServiceConfig } from "../../lib/tauri";
 import { loadLogs, restart, start, statusOf, stop } from "./services";
+import TunnelCard from "./TunnelCard";
 
 export const DOT = { running: "bg-green", stopped: "bg-text-3", error: "bg-red" };
 const LABEL = { running: "En marche", stopped: "Arrêté", error: "Erreur" };
@@ -142,6 +143,8 @@ export default function ServicesView() {
           <ServiceRow key={svc.id} svc={svc} selected={svc.id === selected} onSelect={() => setPicked(svc.id)} />
         ))}
       </div>
+
+      <TunnelCard />
 
       <section className="flex-1 min-h-[180px] flex flex-col bg-surface border border-border rounded-[10px]">
         <h2 className="px-4 py-2.5 border-b border-border text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">

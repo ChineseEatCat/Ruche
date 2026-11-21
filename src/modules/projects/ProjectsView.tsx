@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, CalendarClock, Code2, Database, FileText, FolderGit2, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
+  AlertTriangle, CalendarClock, Code2, Database, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { navigate, setState, toast, useApp } from "../../lib/store";
 import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
@@ -18,6 +18,8 @@ import { loadDatabases } from "../databases/databases";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { projectSetLinks } from "../../lib/tauri";
 import GitPanel from "./GitPanel";
+import { copyLink, share } from "../services/tunnels";
+import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
 import { deadlines, dueIn } from "../agenda/agenda";
 import { noteCreate } from "../../lib/tauri";
@@ -571,6 +573,40 @@ function ContainerPicker({ value, onChange, chip }: { value: string[]; onChange:
 }
 
 /** Lancer, ou Arrêter / Redémarrer quand le script npm tourne. */
+/** Partage sur Internet de l'URL locale du projet (fournisseur choisi dans Services). */
+function ShareButton({ p }: { p: Project }) {
+  const shared = useApp((s) => s.tunnels.find((t) => t.projectId === p.id));
+  const [busy, setBusy] = useState(false);
+  if (shared) {
+    return (
+      <div className="flex items-center gap-2">
+        <button className={btn} title={shared.url} onClick={() => copyLink(shared.url)}>
+          <Globe size={14} className="text-green" />
+          Copier le lien public
+        </button>
+        <button className={btn} onClick={() => tunnelStop(shared.id)}>
+          Arrêter le partage
+        </button>
+      </div>
+    );
+  }
+  return (
+    <button
+      className={btn}
+      disabled={!p.localUrl || busy}
+      title={p.localUrl ? "Donne une adresse publique à l'URL locale (Services > Partage sur Internet)" : "Renseigne l'URL locale du projet pour le partager"}
+      onClick={async () => {
+        setBusy(true);
+        await share({ project: p.id });
+        setBusy(false);
+      }}
+    >
+      <Globe size={14} />
+      {busy ? "Ouverture…" : "Partager"}
+    </button>
+  );
+}
+
 function RunControls({ p }: { p: Project }) {
   const running = useApp((s) => npmRunning(s, p.id));
   const working = useApp((s) => s.workingOn?.id === p.id);
@@ -745,6 +781,7 @@ function ProjectDetail({ p }: { p: Project }) {
             {p.path}
           </div>
         </div>
+        <ShareButton p={p} />
         <RunControls p={p} />
       </div>
 
