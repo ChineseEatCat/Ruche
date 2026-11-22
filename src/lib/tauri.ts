@@ -430,6 +430,19 @@ export const projectMissingDeps = (id: string) => invoke<string[]>("project_miss
 export const projectMigrate = (id: string) => invoke<string>("project_migrate", { id });
 export const dbCreateDatabase = (id: string) => invoke<void>("db_create_database", { id });
 
+export const projectUseDevmail = (id: string) => invoke<string>("project_use_devmail", { id });
+
+/** Ménage du disque : dossiers recréables des projets (node_modules, vendor, caches…). */
+export interface Heavy {
+  projectId: string;
+  project: string;
+  folder: string;
+  size: number;
+  lastUsed: number | null;
+}
+export const cleanupScan = () => invoke<Heavy[]>("cleanup_scan");
+export const cleanupDelete = (projectId: string, folder: string) => invoke<void>("cleanup_delete", { projectId, folder });
+
 /** Diagnostic de l'environnement de dev. */
 export interface DoctorCheck {
   group: string;

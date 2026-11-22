@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Copy, ExternalLink, Mail, Paperclip, Trash2 } from "lucide-react";
-import { setState, toast, useApp } from "../../lib/store";
-import { devmailDelete, devmailGet, devmailStart, devmailStop, type MailDetail } from "../../lib/tauri";
+import { getState, setState, toast, useApp } from "../../lib/store";
+import { devmailDelete, devmailGet, devmailStart, devmailStop, projectUseDevmail, type MailDetail } from "../../lib/tauri";
+import { profileProjects } from "../projects/projects";
 import { loadDevMails } from "./devmail";
 
 const btn = "h-[32px] inline-flex items-center gap-2 px-3 rounded-[7px] font-medium border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40";
@@ -15,6 +16,42 @@ const CONFIGS = [
 
 const copy = (t: string) => navigator.clipboard.writeText(t).then(() => toast("Copié"), () => toast("Copie impossible"));
 const when = (ms: number) => new Date(ms).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+/** Règle le .env d'un projet sur la boîte mail (MAILER_DSN ou MAIL_*) et démarre le serveur au besoin. */
+function ConnectProject() {
+  const s = useApp((s) => s);
+  const projects = profileProjects(s).filter((p) => ["php", "symfony", "laravel"].includes(p.kind));
+  const [id, setId] = useState("");
+  const current = projects.some((p) => p.id === id) ? id : (projects[0]?.id ?? "");
+  if (!projects.length) return null;
+  const connect = async () => {
+    try {
+      const file = await projectUseDevmail(current);
+      if (!getState().devMail) {
+        await devmailStart();
+        setState({ devMail: true });
+      }
+      toast(`Mails de ${projects.find((p) => p.id === current)?.name} envoyés ici (${file} modifié)`);
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select className="h-[32px] px-3 rounded-[8px] border border-border bg-bg text-text outline-none min-w-[200px]" value={current} onChange={(e) => setId(e.target.value)}>
+        {projects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <button className={btn} onClick={connect} title="Écrit MAILER_DSN (Symfony, dans .env.local) ou MAIL_* (Laravel, dans .env)">
+        <Mail size={14} />
+        Envoyer ses mails ici
+      </button>
+    </div>
+  );
+}
 
 /** Mails envoyés par les projets en local, attrapés par le serveur SMTP de Ruche. */
 export default function DevMailCard() {
@@ -59,6 +96,7 @@ export default function DevMailCard() {
           {enabled ? "Arrêter" : "Démarrer"}
         </button>
       </div>
+      <ConnectProject />
       <div className="flex flex-wrap gap-2">
         {CONFIGS.map((c) => (
           <button key={c.label} className="flex items-center gap-2 px-3 py-1.5 rounded-[8px] border border-border bg-bg text-left hover:border-border-strong" title="Copier pour le .env du projet" onClick={() => copy(c.value)}>

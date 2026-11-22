@@ -374,6 +374,118 @@ pub fn project_migrate(app: AppHandle, id: String) -> Result<String, String> {
     }
 }
 
+// ---------- Boîte mail de dev ----------
+
+/// Règle l'envoi de mails du projet sur la boîte mail de dev (localhost:1025) : `MAILER_DSN` (Symfony,
+/// dans `.env.local` car le `.env` est versionné) ou `MAIL_*` (Laravel, dans `.env`). Renvoie le fichier modifié.
+#[tauri::command(async)]
+pub fn project_use_devmail(app: AppHandle, id: String) -> Result<String, String> {
+    let p = projects::find(&app, &id)?;
+    let dir = Path::new(&p.path);
+    let env = fs::read_to_string(dir.join(".env")).map_err(|_| "pas de .env dans le projet")?;
+    let (file, sets) = devmail_vars(&p.kind, &env)?;
+    let text = if file == ".env" { env } else { fs::read_to_string(dir.join(file)).unwrap_or_default() };
+    fs::write(dir.join(file), set_vars(&text, &sets)).map_err(|e| e.to_string())?;
+    Ok(file.into())
+}
+
+/// Variables .env à écrire : (clé, valeur déjà formatée).
+type EnvSets = Vec<(String, String)>;
+
+/// Fichier et variables à écrire pour la boîte mail de dev, d'après le type de projet et son `.env`.
+fn devmail_vars(kind: &str, env: &str) -> Result<(&'static str, EnvSets), String> {
+    let vars = databases::env_vars(env);
+    let (file, sets): (&str, Vec<(&str, &str)>) = if vars.contains_key("MAILER_DSN") || kind == "symfony" {
+        (".env.local", vec![("MAILER_DSN", "smtp://localhost:1025")])
+    } else if vars.keys().any(|k| k.starts_with("MAIL_")) || kind == "laravel" {
+        (".env", vec![("MAIL_MAILER", "smtp"), ("MAIL_SCHEME", "null"), ("MAIL_HOST", "127.0.0.1"), ("MAIL_PORT", "1025"), ("MAIL_USERNAME", "null"), ("MAIL_PASSWORD", "null"), ("MAIL_ENCRYPTION", "null")])
+    } else {
+        return Err("aucun réglage mail dans le .env (MAILER_DSN ou MAIL_*)".into());
+    };
+    // Laravel : MAIL_SCHEME (11+) et MAIL_ENCRYPTION (avant) seulement s'ils existent déjà
+    Ok((file, sets.into_iter().filter(|(k, _)| !matches!(*k, "MAIL_SCHEME" | "MAIL_ENCRYPTION") || vars.contains_key(*k)).map(|(k, v)| (k.to_string(), v.to_string())).collect()))
+}
+
+// ---------- Ménage du disque ----------
+
+/// Dossiers que le projet recrée seul (`composer install`, `npm install`, build, cache) : (dossier, fichier témoin).
+const REGENERABLE: [(&str, &str); 7] = [
+    ("node_modules", "package.json"),
+    ("vendor", "composer.json"),
+    ("var/cache", "composer.json"),
+    ("target", "Cargo.toml"),
+    (".next", "package.json"),
+    (".nuxt", "package.json"),
+    (".angular/cache", "package.json"),
+];
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Heavy {
+    project_id: String,
+    project: String,
+    /// Dossier relatif au projet (`node_modules`, `var/cache`…).
+    folder: String,
+    size: u64,
+    /// Dernier lancement depuis Ruche (secondes), sinon dernière modification du dossier du projet.
+    last_used: Option<u64>,
+}
+
+/// Taille d'un dossier, sans suivre les liens (jonctions de node_modules).
+fn dir_size(dir: &Path) -> u64 {
+    let mut total = 0;
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_dir() && !m.file_type().is_symlink() {
+                stack.push(e.path());
+            } else {
+                total += m.len();
+            }
+        }
+    }
+    total
+}
+
+/// Dossiers recréables des projets reliés (tous profils), les plus gros d'abord.
+#[tauri::command(async)]
+pub fn cleanup_scan(app: AppHandle) -> Result<Vec<Heavy>, String> {
+    let mut out = Vec::new();
+    for p in projects::load(&app)? {
+        let dir = Path::new(&p.path);
+        let modified = fs::metadata(dir).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+        for (folder, witness) in REGENERABLE {
+            let path = dir.join(folder);
+            if dir.join(witness).is_file() && fs::symlink_metadata(&path).is_ok_and(|m| m.is_dir()) {
+                out.push(Heavy { project_id: p.id.clone(), project: p.name.clone(), folder: folder.into(), size: dir_size(&path), last_used: p.last_opened.or(modified) });
+            }
+        }
+    }
+    out.sort_by_key(|h| std::cmp::Reverse(h.size));
+    Ok(out)
+}
+
+/// Supprime un dossier recréable d'un projet. Refusé pendant que le projet tourne (npm lancé par Ruche).
+#[tauri::command(async)]
+pub fn cleanup_delete(app: AppHandle, project_id: String, folder: String) -> Result<(), String> {
+    let p = projects::find(&app, &project_id)?;
+    let dir = Path::new(&p.path);
+    // Seulement un dossier de la liste, dont le fichier témoin existe : jamais un chemin venu de l'interface
+    let Some((folder, _)) = REGENERABLE.iter().find(|(f, w)| *f == folder && dir.join(w).is_file()) else {
+        return Err("dossier non supprimable".into());
+    };
+    if services::running_ids(&app).iter().any(|i| *i == format!("project:{}", p.id) || i.starts_with(&format!("project:{}:", p.id))) {
+        return Err(format!("{} tourne : arrête-le avant le ménage", p.name));
+    }
+    let path = dir.join(folder);
+    if fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("lien symbolique : non supprimé".into());
+    }
+    // remove_dir_all ne suit pas les liens ni les jonctions : rien hors du dossier n'est touché
+    fs::remove_dir_all(&path).map_err(|e| format!("{folder} : {e}"))
+}
+
 // ---------- Diagnostic ----------
 
 #[derive(Serialize)]
@@ -614,6 +726,25 @@ mod tests {
         assert_eq!(php_matches(">=8.1", "8.2.12"), Some(true));
         assert_eq!(random_bytes(32).len(), 32);
         assert_ne!(random_bytes(16), random_bytes(16));
+    }
+
+    #[test]
+    fn devmail_and_sizes() {
+        let (file, sets) = devmail_vars("symfony", "MAILER_DSN=null://null\n").unwrap();
+        assert_eq!((file, sets[0].1.as_str()), (".env.local", "smtp://localhost:1025"));
+        let (file, sets) = devmail_vars("laravel", "MAIL_MAILER=log\nMAIL_SCHEME=null\nMAIL_HOST=127.0.0.1\n").unwrap();
+        let keys: Vec<&str> = sets.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(file, ".env");
+        assert!(keys.contains(&"MAIL_SCHEME") && !keys.contains(&"MAIL_ENCRYPTION"));
+        assert!(devmail_vars("node", "PORT=3000").is_err());
+
+        let dir = std::env::temp_dir().join(format!("ruche-size-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("a/b")).unwrap();
+        fs::write(dir.join("a/x"), [0u8; 10]).unwrap();
+        fs::write(dir.join("a/b/y"), [0u8; 5]).unwrap();
+        assert_eq!(dir_size(&dir), 15);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
