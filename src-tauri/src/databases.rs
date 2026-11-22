@@ -364,17 +364,35 @@ pub fn project_env_db(app: AppHandle, id: String, create: bool) -> Result<Option
             vars.extend(env_vars(&text));
         }
     }
-    let Some((mut c, password)) = env_connection(&vars, dir) else { return Ok(None) };
-    c.name = format!("{} · {}", p.name, c.database.as_deref().unwrap_or("SQLite")).chars().take(80).collect();
+    let Some((c, password)) = env_connection(&vars, dir) else { return Ok(None) };
+    let name = format!("{} · {}", p.name, c.database.as_deref().unwrap_or("SQLite"));
+    project_connection(&app, &p, c, password, name, create).map(Some)
+}
+
+/// Connexion d'un projet (nom, profils), enregistrée et liée au projet si `create`.
+fn project_connection(app: &AppHandle, p: &crate::projects::Project, mut c: Connection, password: Option<String>, name: String, create: bool) -> Result<Connection, String> {
+    c.name = name.chars().take(80).collect();
     c.profile_ids = p.profile_ids.clone();
     c.has_password = password.as_deref().is_some_and(|p| !p.is_empty());
     if !create {
-        return Ok(Some(c));
+        return Ok(c);
     }
     let list = db_save(app.clone(), c, password, false)?;
     let c = list.last().cloned().ok_or("connexion non créée")?;
-    crate::projects::set_database(&app, &id, &c.id)?;
-    Ok(Some(c))
+    crate::projects::set_database(app, &p.id, &c.id)?;
+    Ok(c)
+}
+
+/// Connexion Databases d'un projet depuis une URL (`postgresql://user:mdp@hôte:port/base`), liée au projet.
+pub(crate) fn project_url_connection(app: &AppHandle, p: &crate::projects::Project, url: &str, name: String) -> Result<Connection, String> {
+    let vars = HashMap::from([("DATABASE_URL".to_string(), url.to_string())]);
+    let (c, password) = env_connection(&vars, Path::new(&p.path)).ok_or("adresse de base illisible")?;
+    project_connection(app, p, c, password, name, true)
+}
+
+/// Connexion locale déjà enregistrée vers ce port (instantané avant une opération destructive).
+pub(crate) fn local_connection_on(app: &AppHandle, port: u16) -> Option<String> {
+    load(app).ok()?.into_iter().find(|c| c.port == port && c.ssh.is_none() && is_local(&c.host)).map(|c| c.id)
 }
 
 /// Serveur local choisi pour installer un projet : la connexion, son mot de passe et `SELECT VERSION()`.

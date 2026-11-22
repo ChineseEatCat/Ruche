@@ -1057,6 +1057,7 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
             problems.push(format!("Docker {c} : {e}"));
         }
     }
+    problems.extend(crate::supabase::launch(&app, &p));
     let php = php_for(&p);
     for sid in &p.services {
         // Le service PHP (php -S) tourne avec la version du projet

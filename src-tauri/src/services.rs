@@ -837,7 +837,7 @@ fn notify(app: &AppHandle, title: String, body: String, level: &str, action: ser
 }
 
 /// Retire les codes de couleur du terminal (`\x1b[32m`…).
-fn strip_ansi(line: &str) -> String {
+pub(crate) fn strip_ansi(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut chars = line.chars();
     while let Some(c) = chars.next() {

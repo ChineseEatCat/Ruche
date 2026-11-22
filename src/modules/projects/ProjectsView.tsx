@@ -27,6 +27,7 @@ import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectEx
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { elapsed, endPresentation, startPresentation } from "./presentation";
 import InstallDialog from "./InstallDialog";
+import SupabaseCard from "./SupabaseCard";
 
 const btn =
   "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -1299,6 +1300,8 @@ function ProjectDetail({ p }: { p: Project }) {
         <DeliveryCard key={p.id} p={p} hasDb={hasDb} />
         <PresentationCard key={p.id} p={p} hasDb={hasDb} />
       </div>
+
+      <SupabaseCard key={`supabase-${p.id}`} p={p} />
 
       {p.localUrl && <CapturesCard key={p.id} p={p} />}
 

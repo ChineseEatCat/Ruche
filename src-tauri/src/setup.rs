@@ -190,7 +190,7 @@ fn trailing_comment(line: &str) -> &str {
 
 /// Écrit `KEY=valeur` : ligne active remplacée (commentaire de fin gardé), sinon ligne commentée réactivée,
 /// sinon ajoutée à la fin. Le reste du fichier (commentaires, ordre, fins de ligne) ne bouge pas.
-fn set_vars(text: &str, sets: &[(String, String)]) -> String {
+pub(crate) fn set_vars(text: &str, sets: &[(String, String)]) -> String {
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut lines: Vec<String> = text.lines().map(String::from).collect();
     for (k, v) in sets {

@@ -1,6 +1,7 @@
 mod tools;
 mod devmail;
 mod setup;
+mod supabase;
 mod precheck;
 mod presentation;
 mod tunnels;
@@ -101,6 +102,10 @@ pub fn run() {
             setup::cleanup_delete,
             setup::env_doctor,
             setup::php_enable_extension,
+            supabase::supabase_state,
+            supabase::supabase_action,
+            supabase::supabase_env,
+            supabase::supabase_connect,
             projects::project_export_zip,
             projects::project_error_tail,
             projects::project_open_at,

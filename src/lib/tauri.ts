@@ -209,6 +209,23 @@ export const projectAdd = (profileId: string) => invoke<Project | null>("project
 export const projectUpdate = (id: string, f: ProjectFields) => invoke<Project[]>("project_update", { id, ...f });
 /** Redémarre Apache (si lancé par Ruche) et met à jour le fichier hosts (fenêtre UAC si besoin). */
 export const vhostsApply = () => invoke<void>("vhosts_apply");
+export interface SupabaseState {
+  initialized: boolean;
+  node: boolean;
+  docker: boolean;
+  running: boolean;
+  apiUrl: string | null;
+  studioUrl: string | null;
+  mailUrl: string | null;
+  dbPort: number | null;
+  connection: string | null;
+}
+/** Supabase local du projet (dossier supabase/, npx supabase, Docker). */
+export const supabaseState = (id: string) => invoke<SupabaseState>("supabase_state", { id });
+export const supabaseAction = (id: string, action: "init" | "start" | "stop" | "reset" | "migration", name: string | null = null) =>
+  invoke<void>("supabase_action", { id, action, name });
+export const supabaseEnv = (id: string) => invoke<string>("supabase_env", { id });
+export const supabaseConnect = (id: string) => invoke<string>("supabase_connect", { id });
 /** HTTPS des adresses .test / .local : autorité locale de Ruche acceptée par Windows. */
 export const httpsStatus = () => invoke<{ enabled: boolean; available: boolean }>("https_status");
 export const httpsEnable = () => invoke<void>("https_enable");
