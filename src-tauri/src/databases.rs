@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions};
 use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
-use sqlx::{AssertSqlSafe, Column, Either, Row};
+use sqlx::{AssertSqlSafe, Column, ConnectOptions, Either, Row};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
@@ -266,7 +266,7 @@ fn check(c: &Connection, sql: &str, confirmed: bool) -> Result<(), String> {
 // ---------- Connexion lue dans le .env d'un projet ----------
 
 /// Variables d'un fichier .env (`KEY=valeur`, guillemets retirés, commentaires ignorés).
-fn env_vars(text: &str) -> HashMap<String, String> {
+pub(crate) fn env_vars(text: &str) -> HashMap<String, String> {
     text.lines()
         .filter_map(|l| {
             let l = l.trim();
@@ -279,7 +279,9 @@ fn env_vars(text: &str) -> HashMap<String, String> {
             let v = v.trim();
             let v = match v.chars().next() {
                 Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or(""),
-                _ => v.split(" #").next().unwrap_or("").trim(),
+                // `KEY= # commentaire` : valeur vide ; `KEY=val # commentaire` : commentaire retiré
+                Some('#') => "",
+                _ => v.find(" #").or_else(|| v.find("\t#")).map_or(v, |i| &v[..i]).trim(),
             };
             Some((k.to_string(), v.to_string()))
         })
@@ -373,6 +375,54 @@ pub fn project_env_db(app: AppHandle, id: String, create: bool) -> Result<Option
     let c = list.last().cloned().ok_or("connexion non créée")?;
     crate::projects::set_database(&app, &id, &c.id)?;
     Ok(Some(c))
+}
+
+/// Serveur local choisi pour installer un projet : la connexion, son mot de passe et `SELECT VERSION()`.
+pub(crate) async fn local_server(app: &AppHandle, id: &str) -> Result<(Connection, Option<String>, String), String> {
+    let c = find(app, id)?;
+    if c.driver == "sqlite" || c.ssh.is_some() || !is_local(&c.host) {
+        return Err("choisis un serveur MySQL ou PostgreSQL local".into());
+    }
+    let password = if c.has_password { secrets::get(&secret_key(&c.id)) } else { None };
+    let r = run(app, id, None, "SELECT VERSION()".into(), 1).await?;
+    let version = r.rows.first().and_then(|r| r.first().cloned().flatten()).unwrap_or_default();
+    Ok((c, password, version))
+}
+
+/// Crée la base de la connexion sur son serveur local si elle n'existe pas encore (installation d'un projet).
+#[tauri::command]
+pub async fn db_create_database(app: AppHandle, id: String) -> Result<(), String> {
+    let c = find(&app, &id)?;
+    if c.driver == "sqlite" {
+        return Ok(());
+    }
+    if c.read_only || c.ssh.is_some() || !is_local(&c.host) {
+        return Err("création de base réservée aux serveurs locaux, hors lecture seule".into());
+    }
+    let db = c.database.clone().filter(|d| !d.is_empty()).ok_or("aucune base dans la connexion")?;
+    let password = if c.has_password { secrets::get(&secret_key(&c.id)) } else { None };
+    if c.driver == "mysql" {
+        let mut o = MySqlConnectOptions::new().host(&c.host).port(c.port).username(&c.user);
+        if let Some(p) = &password {
+            o = o.password(p);
+        }
+        let mut conn = o.connect().await.map_err(err)?;
+        let sql = format!("CREATE DATABASE IF NOT EXISTS {} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", quote_ident("mysql", &db));
+        sqlx::raw_sql(AssertSqlSafe(sql)).execute(&mut conn).await.map_err(err)?;
+    } else {
+        let mut o = PgConnectOptions::new().host(&c.host).port(c.port).username(&c.user).database("postgres");
+        if let Some(p) = &password {
+            o = o.password(p);
+        }
+        let mut conn = o.connect().await.map_err(err)?;
+        let exists = sqlx::raw_sql(AssertSqlSafe(format!("SELECT 1 FROM pg_database WHERE datname = {}", lit("postgres", &db)))).fetch_optional(&mut conn).await.map_err(err)?;
+        if exists.is_none() {
+            sqlx::raw_sql(AssertSqlSafe(format!("CREATE DATABASE {}", quote_ident("postgres", &db)))).execute(&mut conn).await.map_err(err)?;
+        }
+    }
+    // Pool ouvert avant la création (base absente) : à rouvrir
+    app.state::<Databases>().pools.lock().unwrap().remove(&id);
+    Ok(())
 }
 
 fn is_local(host: &str) -> bool {

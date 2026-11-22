@@ -417,6 +417,31 @@ export const dbSnapshots = (id: string) => invoke<DbSnapshot[]>("db_snapshots", 
 export const dbSnapshot = (id: string) => invoke<DbSnapshot[]>("db_snapshot", { id });
 export const dbSnapshotDelete = (id: string, name: string) => invoke<void>("db_snapshot_delete", { id, name });
 export const dbSnapshotRestore = (id: string, name: string) => invoke<DbSnapshot[]>("db_snapshot_restore", { id, name });
+/** Installer un projet : dépôt Git ou archive ZIP, .env depuis le modèle, base, migrations. */
+export interface EnvInit {
+  created: string | null;
+  file: string | null;
+  changed: string[];
+}
+export const projectImportGit = (profileId: string, url: string) => invoke<Project | null>("project_import_git", { profileId, url });
+export const projectImportZip = (profileId: string) => invoke<Project | null>("project_import_zip", { profileId });
+export const projectEnvInit = (id: string, server: string | null) => invoke<EnvInit>("project_env_init", { id, server });
+export const projectMissingDeps = (id: string) => invoke<string[]>("project_missing_deps", { id });
+export const projectMigrate = (id: string) => invoke<string>("project_migrate", { id });
+export const dbCreateDatabase = (id: string) => invoke<void>("db_create_database", { id });
+
+/** Diagnostic de l'environnement de dev. */
+export interface DoctorCheck {
+  group: string;
+  title: string;
+  level: "ok" | "warn" | "error";
+  detail: string;
+  /** Extension PHP activable en un clic. */
+  fix: string | null;
+}
+export const envDoctor = () => invoke<DoctorCheck[]>("env_doctor");
+export const phpEnableExtension = (ext: string) => invoke<string>("php_enable_extension", { ext });
+
 /** Données de test : tables d'une base locale et remplissage d'après le schéma. */
 export interface FillTable {
   name: string;

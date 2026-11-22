@@ -1,5 +1,6 @@
 mod tools;
 mod devmail;
+mod setup;
 mod precheck;
 mod presentation;
 mod tunnels;
@@ -89,6 +90,14 @@ pub fn run() {
             databases::db_snapshot_restore,
             databases::fake::db_fill_tables,
             databases::fake::db_fill,
+            databases::db_create_database,
+            setup::project_import_git,
+            setup::project_import_zip,
+            setup::project_env_init,
+            setup::project_migrate,
+            setup::project_missing_deps,
+            setup::env_doctor,
+            setup::php_enable_extension,
             projects::project_export_zip,
             projects::project_error_tail,
             projects::project_open_at,

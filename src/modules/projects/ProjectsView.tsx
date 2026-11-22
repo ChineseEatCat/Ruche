@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, Bug, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
+  AlertTriangle, Bug, Download, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { getState, navigate, setState, toast, useApp } from "../../lib/store";
 import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
@@ -26,6 +26,7 @@ import { noteCreate } from "../../lib/tauri";
 import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { elapsed, endPresentation, startPresentation } from "./presentation";
+import InstallDialog from "./InstallDialog";
 
 const btn =
   "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -609,10 +610,16 @@ function ProjectCard({ p }: { p: Project }) {
 function ProjectList() {
   const s = useApp((s) => s);
   const projects = profileProjects(s);
+  const [installing, setInstalling] = useState(false);
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-center">
+      {installing && <InstallDialog onClose={() => setInstalling(false)} />}
+      <div className="flex items-center gap-2">
         <h1 className="flex-1 text-[26px] font-bold tracking-[-0.02em]">Projets</h1>
+        <button className={btn} onClick={() => setInstalling(true)} title="Depuis un dépôt Git, une archive ZIP ou un dossier : .env, dépendances, base et migrations">
+          <Download size={15} />
+          Installer un projet
+        </button>
         <button className={primary} onClick={addProject}>
           <Plus size={15} />
           Ajouter un projet

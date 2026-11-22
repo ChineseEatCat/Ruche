@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Binary, Braces, DatabaseZap, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Binary, Braces, DatabaseZap, Stethoscope, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
 import QrCode from "../../components/QrCode";
 import ColorTool from "./ColorTool";
 import FakeDataTool from "./FakeDataTool";
+import DoctorTool from "./DoctorTool";
 import { toast } from "../../lib/store";
 
 /** Outils de dev intégrés : tout est calculé dans l'app, rien n'est envoyé en ligne. */
@@ -289,6 +290,7 @@ const TOOLS: { id: string; name: string; icon: LucideIcon; view: () => ReactNode
   { id: "qr", name: "QR code", icon: QrIcon, view: () => <QrTool /> },
   { id: "color", name: "Couleurs et contraste", icon: Palette, view: () => <ColorTool /> },
   { id: "fake", name: "Données de test", icon: DatabaseZap, view: () => <FakeDataTool /> },
+  { id: "doctor", name: "Diagnostic", icon: Stethoscope, view: () => <DoctorTool /> },
 ];
 
 export default function DevTools() {
