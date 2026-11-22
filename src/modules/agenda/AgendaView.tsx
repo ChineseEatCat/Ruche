@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { CalendarPlus, ChevronLeft, ChevronRight, MapPin, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { CalendarPlus, ChevronLeft, ChevronRight, FileText, MapPin, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { setState, toast, useApp, type AgendaEvent } from "../../lib/store";
 import type { ModuleDef } from "../registry";
 import { COLORS } from "../webspaces/SpaceDialog";
+import { openOrCreateNote, safeName } from "../notes/notes";
 import {
   addDays, agendaAddFile, agendaAddUrl, agendaRemove, dayKind, deleteEvent, hm, KINDS, loadAgenda, ownEvent, parseLocal, sameDay, saveEvent, slots, startOfDay, startOfWeek, toInput,
   type CalendarKind, type Slot,
@@ -82,8 +83,38 @@ const blankEvent = (start: Date): AgendaEvent => ({
   allDay: false, kind: "ecole", repeat: "",
 });
 
-/** Création / modification d'un événement de l'agenda. */
-function EventForm({ initial, close }: { initial: AgendaEvent; close: () => void }) {
+/** Note du cours dans Notes : `Cours/<matière>/<AAAA-MM-JJ>.md`, ouverte si elle existe déjà. */
+const courseNote = (title: string, start: Date, end: Date, allDay: boolean, location: string) => {
+  const when = start.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + (allDay ? "" : ` · ${hm(start)}–${hm(end)}`);
+  openOrCreateNote(`Cours/${safeName(title) || "Sans titre"}`, toInput(start, true), `# ${title}\n\n${when}${location ? ` · ${location}` : ""}\n\n`).catch((e) => toast(String(e)));
+};
+
+/** Événement d'un calendrier abonné (lecture seule) : détails et note du cours. */
+function SlotCard({ x, close }: { x: Slot; close: () => void }) {
+  return (
+    <div className="flex items-center gap-3 p-4 rounded-[10px] border border-border bg-surface">
+      <span className="w-2.5 h-2.5 rounded-full flex-none" style={{ background: x.cal.color }} />
+      <div className="flex-1 min-w-0">
+        <div className="font-semibold truncate">{x.title}</div>
+        <div className="text-[13px] text-text-3 truncate">
+          {x.start.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
+          {!x.allDay && ` · ${hm(x.start)}–${hm(x.end)}`}
+          {x.location && ` · ${x.location}`} · {x.cal.name} (lecture seule)
+        </div>
+      </div>
+      <button className={btn} onClick={close}>
+        Fermer
+      </button>
+      <button className={primary} onClick={() => (courseNote(x.title, x.start, x.end, x.allDay, x.location), close())}>
+        <FileText size={14} />
+        Notes du cours
+      </button>
+    </div>
+  );
+}
+
+/** Création / modification d'un événement de l'agenda. `slot` : l'occurrence cliquée (date de la note). */
+function EventForm({ initial, slot, close }: { initial: AgendaEvent; slot?: Slot; close: () => void }) {
   const exists = useApp((s) => s.agendaEvents.some((e) => e.id === initial.id));
   const projects = useApp((s) => s.projects);
   const [e, setE] = useState(initial);
@@ -152,6 +183,12 @@ function EventForm({ initial, close }: { initial: AgendaEvent; close: () => void
               Supprimer
             </button>
           ))}
+        {exists && (
+          <button className={btn} onClick={() => (courseNote(e.title, slot?.start ?? parseLocal(e.start), slot?.end ?? parseLocal(e.end), e.allDay, e.location), close())}>
+            <FileText size={14} />
+            Notes
+          </button>
+        )}
         <div className="flex-1" />
         <button className={btn} onClick={close}>
           Annuler
@@ -306,6 +343,8 @@ export default function AgendaView({ sub }: { module: ModuleDef; sub?: string })
     const day = toInput(addDays(startOfDay(new Date()), 1), true);
     return { ...blankEvent(new Date()), title: "Rendu ", allDay: true, start: day, end: day, projectId: sub.slice(6) };
   });
+  const [slot, setSlot] = useState<Slot | null>(null);
+  const [viewing, setViewing] = useState<Slot | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const calendars = s.agenda?.calendars ?? [];
 
@@ -314,10 +353,11 @@ export default function AgendaView({ sub }: { module: ModuleDef; sub?: string })
   // Événement de Ruche : modifiable ; calendrier abonné : lecture seule
   const open = (x: Slot) => {
     const e = ownEvent(s, x);
-    if (e) setEditing(e);
-    else toast(`${x.title} · ${x.cal.name} (calendrier abonné, en lecture seule)`);
+    setSlot(x);
+    setViewing(e ? null : x);
+    setEditing(e);
   };
-  const create = (start: Date) => setEditing(blankEvent(start));
+  const create = (start: Date) => (setViewing(null), setEditing(blankEvent(start)));
   const move = (n: number) => setCursor((c) => (mode === "week" ? addDays(c, 7 * n) : new Date(c.getFullYear(), c.getMonth() + n, 1)));
   const label =
     mode === "week"
@@ -365,7 +405,8 @@ export default function AgendaView({ sub }: { module: ModuleDef; sub?: string })
       </div>
 
       {adding && <AddCalendar close={() => setAdding(false)} />}
-      {editing && <EventForm key={editing.id} initial={editing} close={() => setEditing(null)} />}
+      {editing && <EventForm key={`${editing.id}${slot?.key}`} initial={editing} slot={slot ?? undefined} close={() => setEditing(null)} />}
+      {viewing && <SlotCard key={viewing.key} x={viewing} close={() => setViewing(null)} />}
 
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         {calendars.map((c) => (

@@ -1158,7 +1158,7 @@ pub(crate) fn start(app: &AppHandle, id: &str, binary: Option<&Path>) -> Result<
     let mut cmd = command_for(&svc, &binary)?;
     if svc.kind == "apache" {
         // Hôtes virtuels .test / .local et PHP par projet : conf de Ruche ajoutée après httpd.conf
-        let conf = crate::vhosts::prepare_apache(&app, &id, svc.port)?;
+        let conf = crate::vhosts::prepare_apache(&app, &id, &binary, svc.port)?;
         cmd.arg("-c").arg(format!("Include \"{}\"", conf.to_string_lossy().replace('\\', "/")));
     }
     spawn_tracked(&app, &id, &svc.name, cmd, json!({ "module": "services" }))?;

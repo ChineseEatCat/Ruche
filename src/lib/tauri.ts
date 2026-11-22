@@ -209,6 +209,10 @@ export const projectAdd = (profileId: string) => invoke<Project | null>("project
 export const projectUpdate = (id: string, f: ProjectFields) => invoke<Project[]>("project_update", { id, ...f });
 /** Redémarre Apache (si lancé par Ruche) et met à jour le fichier hosts (fenêtre UAC si besoin). */
 export const vhostsApply = () => invoke<void>("vhosts_apply");
+/** HTTPS des adresses .test / .local : autorité locale de Ruche acceptée par Windows. */
+export const httpsStatus = () => invoke<{ enabled: boolean; available: boolean }>("https_status");
+export const httpsEnable = () => invoke<void>("https_enable");
+export const httpsDisable = () => invoke<void>("https_disable");
 export const projectLogs = (id: string) => invoke<string[]>("project_logs", { id });
 export const projectLogTail = (id: string, file: string, from: number | null) =>
   invoke<{ text: string; size: number; reset: boolean }>("project_log_tail", { id, file, from });
@@ -324,6 +328,8 @@ export const dbQuery = (id: string, schema: string | null, sql: string, confirme
 export const dbExport = (id: string, schema: string | null, sql: string, format: "csv" | "json") =>
   invoke<string | null>("db_export", { id, schema, sql, format });
 export const dbDump = (id: string, schema: string) => invoke<string | null>("db_dump", { id, schema });
+/** Importe un .sql (choisi, ou déposé sur la fenêtre : `dropped`) ; instantané pris avant. */
+export const dbImport = (id: string, schema: string, dropped: number | null = null) => invoke<string | null>("db_import", { id, schema, dropped });
 
 // ---------- Notes ----------
 
@@ -487,6 +493,8 @@ export const projectPrecheck = (id: string) => invoke<PrecheckFinding[]>("projec
 /** Mode soutenance : code HTTP de l'adresse locale, affichage en plein écran. */
 export const projectHttpCheck = (id: string) => invoke<number>("project_http_check", { id });
 export const projectPresent = (id: string) => invoke<void>("project_present", { id });
+/** Captures des pages (chemins commençant par /) dans docs/captures du projet ; renvoie les fichiers créés. */
+export const projectScreenshots = (id: string, pages: string[], mobile: boolean) => invoke<string[]>("project_screenshots", { id, pages, mobile });
 
 /** Boîte mail de dev : serveur SMTP local (localhost:1025). */
 export interface MailSummary {

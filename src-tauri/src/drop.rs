@@ -1,5 +1,5 @@
 //! Fichiers déposés sur la fenêtre de Ruche : un dossier devient un projet, un `.ics` va dans l'agenda,
-//! un `.md` dans Notes, un `.exe` dans les applications.
+//! un `.md` dans Notes, un `.exe` dans les applications, un `.sql` dans une base (`databases::db_import`).
 //!
 //! Sécurité : les chemins viennent de l'événement de dépôt de Windows, reçu ici. L'interface ne renvoie
 //! qu'un numéro (`index`) : jamais un chemin qu'elle aurait fabriqué.
@@ -18,7 +18,7 @@ pub struct Dropped(Mutex<Vec<PathBuf>>);
 struct DropItem {
     index: usize,
     name: String,
-    /// `folder`, `ics`, `md`, `exe` ou `other`.
+    /// `folder`, `ics`, `md`, `exe`, `sql` ou `other`.
     kind: &'static str,
 }
 
@@ -30,6 +30,7 @@ fn kind(p: &std::path::Path) -> &'static str {
         Some("ics") => "ics",
         Some("md" | "markdown") => "md",
         Some("exe") => "exe",
+        Some("sql") => "sql",
         _ => "other",
     }
 }
@@ -44,6 +45,15 @@ pub fn received(app: &AppHandle, paths: &[PathBuf]) {
         .collect();
     *app.state::<Dropped>().0.lock().unwrap() = paths.iter().take(20).cloned().collect();
     let _ = app.emit_to("main", "files-dropped", items);
+}
+
+/// Chemin du fichier déposé n° `index`, s'il est du type attendu.
+pub(crate) fn dropped_path(app: &AppHandle, index: usize, expected: &str) -> Result<PathBuf, String> {
+    let path = app.state::<Dropped>().0.lock().unwrap().get(index).cloned().ok_or("fichier déposé introuvable")?;
+    if kind(&path) != expected {
+        return Err("type de fichier inattendu".into());
+    }
+    Ok(path)
 }
 
 /// Range le fichier déposé n° `index` : `project`, `agenda`, `note` ou `app`.

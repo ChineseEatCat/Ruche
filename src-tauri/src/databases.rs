@@ -1173,27 +1173,43 @@ pub async fn db_snapshot_restore(app: AppHandle, id: String, name: String) -> Re
         return Err("restauration réservée aux bases locales, hors lecture seule".into());
     }
     let file = snapshot_file(&app, &id, &name)?;
-    let client = if c.driver == "sqlite" {
-        None
-    } else {
-        let dump = dump_tool(&c.driver).ok_or("outil de la base introuvable : ajoute le service dans Services")?;
-        let names: &[&str] = if c.driver == "mysql" { &["mysql.exe", "mariadb.exe"] } else { &["psql.exe"] };
-        Some(names.iter().map(|n| dump.with_file_name(n)).find(|p| p.is_file()).ok_or("client SQL introuvable à côté de l'outil de dump")?)
-    };
+    let client = sql_client(&c)?;
     db_snapshot(app.clone(), id.clone()).await?;
     disconnect(&app, &id);
-    let app2 = app.clone();
+    match client {
+        // L'instantané MySQL contient DROP DATABASE / CREATE DATABASE / USE : pas de base cible
+        Some(client) => exec_file(&app, &c, client, file, None).await.map_err(|e| format!("Restauration impossible : {e}"))?,
+        None => fs::copy(&file, c.file.as_deref().unwrap_or_default()).map(|_| ()).map_err(|e| e.to_string())?,
+    }
+    disconnect(&app, &id);
+    db_snapshots(app, id)
+}
+
+/// Client en ligne de commande (`mysql`, `mariadb`, `psql`) à côté de l'outil de dump. SQLite : aucun.
+fn sql_client(c: &Connection) -> Result<Option<PathBuf>, String> {
+    if c.driver == "sqlite" {
+        return Ok(None);
+    }
+    let dump = dump_tool(&c.driver).ok_or("outil de la base introuvable : ajoute le service dans Services")?;
+    let names: &[&str] = if c.driver == "mysql" { &["mysql.exe", "mariadb.exe"] } else { &["psql.exe"] };
+    Ok(Some(names.iter().map(|n| dump.with_file_name(n)).find(|p| p.is_file()).ok_or("client SQL introuvable à côté de l'outil de dump")?))
+}
+
+/// Exécute un fichier .sql avec le client officiel (gère DELIMITER, COPY, procédures…).
+/// MySQL : `db` est la base par défaut des requêtes sans `USE`.
+async fn exec_file(app: &AppHandle, c: &Connection, client: PathBuf, file: PathBuf, db: Option<String>) -> Result<(), String> {
+    let (app, c) = (app.clone(), c.clone());
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(client) = client else {
-            return fs::copy(&file, c.file.as_deref().unwrap_or_default()).map(|_| ()).map_err(|e| e.to_string());
-        };
-        let (host, port) = endpoint(&app2, &c)?;
+        let (host, port) = endpoint(&app, &c)?;
         let password = if c.has_password { secrets::get(&secret_key(&c.id)) } else { None };
         let mut cmd = Command::new(client);
         if c.driver == "mysql" {
-            // L'instantané contient DROP DATABASE / CREATE DATABASE / USE
-            cmd.arg(format!("--host={host}")).arg(format!("--port={port}")).arg(format!("--user={}", c.user));
+            cmd.arg(format!("--host={host}")).arg(format!("--port={port}")).arg(format!("--user={}", c.user)).arg("--default-character-set=utf8mb4");
+            if let Some(db) = &db {
+                cmd.arg(format!("--database={db}"));
+            }
             cmd.stdin(fs::File::open(&file).map_err(|e| e.to_string())?);
+            // Mot de passe par variable d'environnement : jamais sur la ligne de commande
             if let Some(p) = &password {
                 cmd.env("MYSQL_PWD", p);
             }
@@ -1209,14 +1225,46 @@ pub async fn db_snapshot_restore(app: AppHandle, id: String, name: String) -> Re
         services::win::no_window(&mut cmd);
         let out = cmd.output().map_err(|e| e.to_string())?;
         if !out.status.success() {
-            return Err(format!("Restauration impossible : {}", String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }
         Ok(())
     })
     .await
-    .map_err(|e| e.to_string())??;
+    .map_err(|e| e.to_string())?
+}
+
+/// Importe un fichier .sql (celui d'un prof, d'un camarade…) dans une base locale hors lecture seule.
+/// Fichier : celui déposé sur la fenêtre (`dropped`), sinon choisi ici. Instantané de la base pris avant.
+/// Renvoie le nom du fichier importé, `None` si le choix est annulé.
+#[tauri::command]
+pub async fn db_import(app: AppHandle, id: String, schema: String, dropped: Option<usize>) -> Result<Option<String>, String> {
+    let c = find(&app, &id)?;
+    if !restorable(&c) {
+        return Err("import réservé aux bases locales, hors lecture seule".into());
+    }
+    let file = match dropped {
+        Some(i) => Some(crate::drop::dropped_path(&app, i, "sql")?),
+        None => {
+            let app2 = app.clone();
+            tauri::async_runtime::spawn_blocking(move || app2.dialog().file().set_title("Importer un fichier SQL").add_filter("SQL", &["sql"]).blocking_pick_file().and_then(|p| p.into_path().ok()))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+    };
+    let Some(file) = file else { return Ok(None) };
+    let client = sql_client(&c)?;
+    snapshot(&app, &id, (c.driver == "mysql").then_some(schema.as_str())).await?;
     disconnect(&app, &id);
-    db_snapshots(app, id)
+    match client {
+        Some(client) => exec_file(&app, &c, client, file.clone(), (c.driver == "mysql").then_some(schema)).await,
+        None => {
+            let sql = fs::read_to_string(&file).map_err(|e| e.to_string())?;
+            run(&app, &id, None, sql, 0).await.map(|_| ())
+        }
+    }
+    .map_err(|e| format!("Import interrompu (instantané pris avant) : {e}"))?;
+    disconnect(&app, &id);
+    Ok(file.file_name().map(|n| n.to_string_lossy().to_string()))
 }
 
 /// Dump SQLite : schéma de sqlite_master, puis les lignes en littéraux SQL (`quote()` garde les blobs).

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AlertTriangle, Bug, Download, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
+  AlertTriangle, Bug, Download, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Lock, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { getState, navigate, setState, toast, useApp } from "../../lib/store";
-import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
+import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, httpsStatus, httpsEnable, httpsDisable, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
 import {
   addProject, ago, installedEditors, projectFields as fields, KIND_LABELS, launchProject, npmKey, npmRunning, restartProject, stopProject, openEditor, openFolder, profileProjects,
 } from "./projects";
@@ -23,7 +23,7 @@ import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
 import { deadlines, dueIn } from "../agenda/agenda";
 import { noteCreate } from "../../lib/tauri";
-import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
+import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, projectScreenshots, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { elapsed, endPresentation, startPresentation } from "./presentation";
 import InstallDialog from "./InstallDialog";
@@ -502,6 +502,120 @@ function ProjectNotesCard({ p }: { p: Project }) {
   );
 }
 
+/** HTTPS des adresses locales : une autorité de Ruche (limitée à .test / .local) acceptée une fois par Windows. */
+function HttpsLine({ host }: { host: string }) {
+  const [st, setSt] = useState<{ enabled: boolean; available: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    httpsStatus().then(setSt, () => {});
+  }, []);
+  const act = (f: () => Promise<void>, ok: string) => {
+    setBusy(true);
+    f()
+      .then(() => (toast(ok), httpsStatus().then(setSt)))
+      .catch((e) => toast(String(e)))
+      .finally(() => (setBusy(false), setConfirm(false)));
+  };
+  if (!st) return <span />;
+  if (st.enabled)
+    return (
+      <div className="flex items-center gap-2 text-[13px] text-text-3">
+        <Lock size={13} className="text-green" />
+        <button className="text-accent hover:underline" onClick={() => openUrl(`https://${host}`)}>
+          https://{host}
+        </button>
+        <span>aussi disponible</span>
+        <button className="ml-auto text-text-3 hover:text-red disabled:opacity-40" disabled={busy} onClick={() => act(httpsDisable, "HTTPS désactivé, autorité retirée de Windows")}>
+          Désactiver HTTPS
+        </button>
+      </div>
+    );
+  if (!st.available) return <span className="text-[13px] text-text-3">HTTPS : openssl.exe introuvable à côté d'Apache (XAMPP, WAMP, Laragon).</span>;
+  return (
+    <div className="flex items-center gap-2 text-[13px] text-text-3">
+      {confirm ? (
+        <>
+          <span>Windows va demander d'accepter l'autorité « Ruche local CA », limitée aux adresses .test et .local.</span>
+          <button className="font-semibold text-accent hover:underline disabled:opacity-40" disabled={busy} onClick={() => act(httpsEnable, `https://${host} est prêt`)}>
+            {busy ? "En cours…" : "Continuer"}
+          </button>
+        </>
+      ) : (
+        <button className="inline-flex items-center gap-1.5 text-text-2 hover:text-text" onClick={() => setConfirm(true)}>
+          <Lock size={13} />
+          Activer HTTPS pour les adresses locales
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Captures d'écran des pages du projet dans `docs/captures` (README, dossier écrit, zip du rendu). */
+function CapturesCard({ p }: { p: Project }) {
+  const key = `ruche.captures.${p.id}`;
+  const [pages, setPages] = useState(() => {
+    try {
+      return localStorage.getItem(key) ?? "/";
+    } catch {
+      return "/";
+    }
+  });
+  const [mobile, setMobile] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [files, setFiles] = useState<string[]>([]);
+  const run = async () => {
+    const list = pages.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => (l.startsWith("/") ? l : `/${l}`));
+    try {
+      localStorage.setItem(key, list.join("\n"));
+    } catch {}
+    setBusy(true);
+    try {
+      setFiles(await projectScreenshots(p.id, list, mobile));
+    } catch (e) {
+      toast(String(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <Card
+      title="Captures"
+      action={
+        files.length > 0 && (
+          <button className="text-[13px] text-text-2 hover:text-text" onClick={() => revealItemInDir(`${p.path}\\${files[0]}`)}>
+            Afficher dans l'Explorateur
+          </button>
+        )
+      }
+    >
+      <div className="flex gap-4 max-[800px]:flex-col">
+        <textarea
+          className="flex-1 min-h-[84px] p-2.5 rounded-[8px] border border-border bg-bg text-text font-mono text-[12.5px] outline-none focus:border-border-strong resize-y"
+          spellCheck={false}
+          value={pages}
+          onChange={(e) => setPages(e.target.value)}
+          placeholder={"/\n/login\n/produits"}
+        />
+        <div className="flex-1 flex flex-col gap-2.5">
+          <p className="text-[13px] text-text-3">
+            Une page par ligne, à partir de {p.localUrl}. Images dans <code>docs/captures</code>, prêtes pour le README ou le rendu.
+          </p>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={mobile} onChange={(e) => setMobile(e.target.checked)} />
+            Version téléphone aussi (390 px)
+          </label>
+          <div className="flex items-center gap-3">
+            <button className={primary} disabled={busy || !pages.trim()} onClick={run}>
+              {busy ? "Captures…" : "Prendre les captures"}
+            </button>
+            {files.length > 0 && <span className="text-[13px] text-text-3">{files.length} image{files.length > 1 ? "s" : ""}</span>}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 /** Liens rapides du projet : maquette, tableau de tâches, doc, recette… */
 function LinksCard({ p }: { p: Project }) {
   const [adding, setAdding] = useState(false);
@@ -769,6 +883,12 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
           value={draft.host ?? ""}
           onChange={(e) => setHost(e.target.value)}
         />
+        {p.host && p.host === draft.host && (
+          <>
+            <span />
+            <HttpsLine host={p.host} />
+          </>
+        )}
 
         <span className="text-text-2">URL locale</span>
         <input
@@ -1179,6 +1299,8 @@ function ProjectDetail({ p }: { p: Project }) {
         <DeliveryCard key={p.id} p={p} hasDb={hasDb} />
         <PresentationCard key={p.id} p={p} hasDb={hasDb} />
       </div>
+
+      {p.localUrl && <CapturesCard key={p.id} p={p} />}
 
       {(PHP_KINDS.includes(p.kind) || hasDb) && (
         <div className={`grid gap-4 ${PHP_KINDS.includes(p.kind) && hasDb ? "grid-cols-2 max-[1100px]:grid-cols-1" : ""}`}>

@@ -78,6 +78,6 @@ export function watchLock() {
 export interface DropItem {
   index: number;
   name: string;
-  kind: "folder" | "ics" | "md" | "exe" | "other";
+  kind: "folder" | "ics" | "md" | "exe" | "sql" | "other";
 }
 export const dropApply = (index: number, action: string, profileId: string) => invoke<unknown>("drop_apply", { index, action, profileId });

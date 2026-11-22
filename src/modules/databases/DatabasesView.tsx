@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import {
-  ChevronDown, ChevronRight, Database, Download, Eye, FileDown, History, Lock, Pencil, Play, Plug, Plus, RefreshCw, Table2,
+  ChevronDown, ChevronRight, Database, Download, Eye, FileDown, FileUp, History, Lock, Pencil, Play, Plug, Plus, RefreshCw, Table2,
 } from "lucide-react";
 import { navigate, toast, useApp } from "../../lib/store";
 import {
-  dbDump, dbEdit, dbExport, dbPrimaryKey, dbQuery, dbSchemas, dbTable, dbTables, dbTest, type DbConnection, type QueryResult, type TableView,
+  dbDump, dbEdit, dbImport, dbExport, dbPrimaryKey, dbQuery, dbSchemas, dbTable, dbTables, dbTest, type DbConnection, type QueryResult, type TableView,
 } from "../../lib/tauri";
 import ConnectionForm from "./ConnectionForm";
 import ResultTable, { type TableEdit } from "./ResultTable";
 import InsertRow from "./InsertRow";
 import SqlEditor from "./SqlEditor";
-import { rememberTables, describe, DRIVERS, newConnection, profileConnections, pushHistory, StatusDot } from "./databases";
+import { rememberTables, describe, DRIVERS, isLocal, newConnection, profileConnections, pushHistory, StatusDot } from "./databases";
 
 const btn =
   "h-[32px] inline-flex items-center gap-1.5 px-3 rounded-[7px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -300,6 +300,16 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
 
   const test = () => dbTest(c.id).then((v) => toast(`Connexion réussie · ${v}`)).catch((e) => toast(`Connexion impossible : ${e}`));
   const dump = () => schema && dbDump(c.id, schema).then((p) => p && toast(`Dump enregistré : ${p}`)).catch((e) => toast(String(e)));
+  const writable = !c.readOnly && !c.ssh && (c.driver === "sqlite" || isLocal(c.host));
+  const importSql = () =>
+    schema &&
+    dbImport(c.id, schema)
+      .then((f) => {
+        if (!f) return;
+        toast(`${f} importé dans ${schema} (instantané pris avant)`);
+        open(schema);
+      })
+      .catch((e) => toast(String(e)));
   const active: Tab = table ? tab : "sql";
 
   return (
@@ -327,6 +337,12 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
             <FileDown size={14} />
             Dump SQL
           </button>
+          {writable && (
+            <button className={btn} disabled={!schema} onClick={importSql} title={schema ? `Exécuter un fichier .sql dans ${schema}` : undefined}>
+              <FileUp size={14} />
+              Importer
+            </button>
+          )}
           <button className={btn} onClick={onEdit}>
             <Pencil size={14} />
             Modifier
