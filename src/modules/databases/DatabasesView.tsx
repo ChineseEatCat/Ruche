@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import {
-  ChevronDown, ChevronRight, Database, Download, Eye, FileDown, FileUp, History, Lock, Pencil, Play, Plug, Plus, RefreshCw, Table2,
+  ChevronDown, ChevronRight, Copy, Database, Download, Eye, FileDown, FileUp, History, Lock, Pencil, Play, Plug, Plus, RefreshCw, Table2,
 } from "lucide-react";
 import { navigate, toast, useApp } from "../../lib/store";
 import {
-  dbDump, dbEdit, dbImport, dbExport, dbPrimaryKey, dbQuery, dbSchemas, dbTable, dbTables, dbTest, type DbConnection, type QueryResult, type TableView,
+  dbCopyToLocal, dbDump, dbEdit, dbImport, dbExport, dbPrimaryKey, dbQuery, dbSchemas, dbTable, dbTables, dbTest, type DbConnection, type QueryResult, type TableView,
 } from "../../lib/tauri";
 import ConnectionForm from "./ConnectionForm";
 import ResultTable, { type TableEdit } from "./ResultTable";
@@ -280,6 +280,9 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
   const [tab, setTab] = useState<Tab>("data");
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Copie en local : connexions locales du même moteur, modifiables
+  const targets = useApp((s) => s.dbConnections.filter((t) => t.id !== c.id && t.driver === c.driver && isWritable(t)));
+  const [copying, setCopying] = useState<{ target: string; busy: boolean } | null>(null);
 
   useEffect(() => {
     setSchemas(null);
@@ -317,6 +320,15 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
         open(schema);
       })
       .catch((e) => toast(String(e)));
+  const copy = () => {
+    if (!schema || !copying?.target) return;
+    const name = targets.find((t) => t.id === copying.target)?.name;
+    setCopying({ ...copying, busy: true });
+    dbCopyToLocal(c.id, schema, copying.target).then(
+      () => (toast(`${schema} copié dans ${name}`), setCopying(null)),
+      (e) => (toast(String(e)), setCopying({ ...copying, busy: false })),
+    );
+  };
   // SQL et Schéma : sans table choisie ; Schéma : il faut un schéma ouvert
   const active: Tab = tab === "schema" ? (schema ? "schema" : "sql") : table ? tab : "sql";
 
@@ -351,12 +363,55 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
               Importer
             </button>
           )}
+          {!writable && (c.driver === "mysql" || c.driver === "postgres") && (
+            <button
+              className={btn}
+              disabled={!schema}
+              onClick={() => setCopying(copying ? null : { target: targets[0]?.id ?? "", busy: false })}
+              title={schema ? `Copier ${schema} dans une base locale` : undefined}
+            >
+              <Copy size={14} />
+              Copier en local
+            </button>
+          )}
           <button className={btn} onClick={onEdit}>
             <Pencil size={14} />
             Modifier
           </button>
         </div>
       </div>
+
+      {copying && schema && (
+        <div className="flex items-center gap-2 flex-wrap p-3 rounded-[10px] border border-border bg-surface text-[13.5px]">
+          {targets.length ? (
+            <>
+              <span className="text-text-2">Copier {schema} dans</span>
+              <select
+                className="h-[32px] px-2 rounded-[8px] border border-border bg-bg text-text"
+                value={copying.target}
+                onChange={(e) => setCopying({ ...copying, target: e.target.value })}
+              >
+                {targets.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              <span className="flex-1 text-text-3">
+                {c.driver === "mysql" ? `La base locale ${schema} est remplacée` : "Le schéma est remplacé dans la base locale"} (instantané pris avant).
+              </span>
+              <button className={primary} disabled={copying.busy} onClick={copy}>
+                {copying.busy ? "Copie…" : "Copier"}
+              </button>
+            </>
+          ) : (
+            <span className="text-text-2">Ajoute d'abord une connexion locale {DRIVERS[c.driver].name} (hors lecture seule).</span>
+          )}
+          <button className={btn} disabled={copying.busy} onClick={() => setCopying(null)}>
+            Annuler
+          </button>
+        </div>
+      )}
 
       {error ? (
         <div className="flex flex-col items-start gap-3 p-4 rounded-[10px] border border-border bg-surface">

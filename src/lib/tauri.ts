@@ -369,6 +369,8 @@ export const dbExport = (id: string, schema: string | null, sql: string, format:
 export const dbDump = (id: string, schema: string) => invoke<string | null>("db_dump", { id, schema });
 /** Importe un .sql (choisi, ou déposé sur la fenêtre : `dropped`) ; instantané pris avant. */
 export const dbImport = (id: string, schema: string, dropped: number | null = null) => invoke<string | null>("db_import", { id, schema, dropped });
+/** Copie `schema` de `source` dans la connexion locale `target` (même moteur) ; instantané de la cible pris avant. */
+export const dbCopyToLocal = (source: string, schema: string, target: string) => invoke<void>("db_copy_to_local", { source, schema, target });
 
 // ---------- Notes ----------
 

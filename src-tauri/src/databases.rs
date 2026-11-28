@@ -1364,6 +1364,46 @@ pub async fn db_import(app: AppHandle, id: String, schema: String, dropped: Opti
     Ok(file.file_name().map(|n| n.to_string_lossy().to_string()))
 }
 
+/// Copie une base (souvent distante, lue seulement) dans une connexion locale du même moteur : dump de la source,
+/// instantané de la cible s'il y a déjà quelque chose à écraser, puis exécution du dump dans la cible.
+/// MySQL : la base garde son nom ; PostgreSQL : le schéma va dans la base de la connexion cible.
+#[tauri::command]
+pub async fn db_copy_to_local(app: AppHandle, source: String, schema: String, target: String) -> Result<(), String> {
+    let (src, dst) = (find(&app, &source)?, find(&app, &target)?);
+    if !restorable(&dst) {
+        return Err("la cible doit être une base locale, hors lecture seule".into());
+    }
+    if src.driver != dst.driver || !matches!(src.driver.as_str(), "mysql" | "postgres") {
+        return Err("copie possible entre deux bases MySQL ou deux bases PostgreSQL".into());
+    }
+    if source == target {
+        return Err("choisis une autre connexion comme cible".into());
+    }
+    let client = sql_client(&dst)?.ok_or("client SQL introuvable")?;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("copy-tmp");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = dir.join(format!("{}.sql", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()));
+    let done = async {
+        // Dump complet (DROP puis CREATE) : la cible devient une copie exacte
+        dump_to(&app, &source, Some(&schema), &file, true).await?;
+        let exists = if dst.driver == "mysql" {
+            !run(&app, &target, None, format!("SHOW DATABASES LIKE {}", lit("mysql", &schema)), 10).await?.rows.is_empty()
+        } else {
+            true
+        };
+        if exists {
+            snapshot(&app, &target, Some(&schema)).await.map_err(|e| format!("instantané de la base locale impossible, rien n'est écrasé : {e}"))?;
+        }
+        disconnect(&app, &target);
+        exec_file(&app, &dst, client, file.clone(), None).await
+    }
+    .await;
+    // Le dump contient les données : jamais gardé
+    let _ = fs::remove_file(&file);
+    disconnect(&app, &target);
+    done.map_err(|e| format!("Copie interrompue : {e}"))
+}
+
 /// Dump SQLite : schéma de sqlite_master, puis les lignes en littéraux SQL (`quote()` garde les blobs).
 async fn sqlite_dump(app: &AppHandle, id: &str) -> Result<String, String> {
     let objects = run(app, id, None, "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY type = 'table' DESC, name".into(), 100_000).await?;

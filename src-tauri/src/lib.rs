@@ -170,6 +170,7 @@ pub fn run() {
             databases::db_export,
             databases::db_dump,
             databases::db_import,
+            databases::db_copy_to_local,
             notes::notes_tree,
             notes::notes_pick_folder,
             notes::note_read,
