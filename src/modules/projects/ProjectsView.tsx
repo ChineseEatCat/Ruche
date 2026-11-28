@@ -23,7 +23,7 @@ import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
 import { deadlines, dueIn } from "../agenda/agenda";
 import { noteCreate } from "../../lib/tauri";
-import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, projectScreenshots, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
+import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, projectScreenshots, projectSiteCheck, type PageReport, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { elapsed, endPresentation, startPresentation } from "./presentation";
 import InstallDialog from "./InstallDialog";
@@ -551,6 +551,67 @@ function HttpsLine({ host }: { host: string }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** Parcourt le site local et liste les pages en erreur, erreurs JavaScript, images cassées et images sans `alt`. */
+function SiteCheckCard({ p }: { p: Project }) {
+  const [busy, setBusy] = useState(false);
+  const [pages, setPages] = useState<PageReport[] | null>(null);
+  const run = () => {
+    setBusy(true);
+    projectSiteCheck(p.id)
+      .then(setPages, (e) => toast(String(e)))
+      .finally(() => setBusy(false));
+  };
+  const bad = (r: PageReport) => r.status >= 400 || r.errors.length > 0 || r.brokenImages.length > 0;
+  const problems = pages?.filter((r) => bad(r) || r.missingAlt > 0) ?? [];
+  const slow = pages?.filter((r) => r.ms > 2000) ?? [];
+  return (
+    <Card title="Vérifier le site">
+      <div className="flex items-center gap-3">
+        <p className="flex-1 text-[13px] text-text-3">
+          {pages
+            ? `${pages.length} page${pages.length > 1 ? "s" : ""} parcourue${pages.length > 1 ? "s" : ""}, ${pages.filter(bad).length} en erreur${slow.length ? `, ${slow.length} lente${slow.length > 1 ? "s" : ""} (plus de 2 s)` : ""}.`
+            : `Parcourt les liens à partir de ${p.localUrl} (30 pages au plus) sans suivre les liens de suppression ou de déconnexion.`}
+        </p>
+        <button className={primary} disabled={busy} onClick={run}>
+          {busy ? "Vérification…" : pages ? "Revérifier" : "Vérifier"}
+        </button>
+      </div>
+      {problems.length > 0 && (
+        <div className="mt-3 flex flex-col divide-y divide-border border-t border-border">
+          {problems.map((r) => (
+            <div key={r.path} className="py-2.5 text-[13px]">
+              <div className="flex items-center gap-2">
+                <span className={`font-mono font-semibold ${bad(r) ? "text-red" : "text-yellow"}`}>{r.status || "?"}</span>
+                <button className="font-mono text-text hover:underline truncate" onClick={() => openUrl(`${p.localUrl!.replace(/\/$/, "")}${r.path}`)}>
+                  {r.path}
+                </button>
+                <span className="text-text-3">{r.ms} ms</span>
+                {r.linkedFrom.length > 0 && <span className="text-text-3 truncate">lien depuis {r.linkedFrom.join(", ")}</span>}
+              </div>
+              {r.errors.map((e) => (
+                <p key={e} className="mt-1 font-mono text-[12px] text-text-2 break-all">
+                  {e}
+                </p>
+              ))}
+              {r.brokenImages.map((src) => (
+                <p key={src} className="mt-1 text-[12px] text-text-2 break-all">
+                  Image introuvable : {src}
+                </p>
+              ))}
+              {r.missingAlt > 0 && (
+                <p className="mt-1 text-[12px] text-text-3">
+                  {r.missingAlt} image{r.missingAlt > 1 ? "s" : ""} sans texte alternatif (alt)
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {pages && problems.length === 0 && <p className="mt-2 text-[13px] text-green">Aucun problème trouvé.</p>}
+    </Card>
   );
 }
 
@@ -1310,6 +1371,7 @@ function ProjectDetail({ p }: { p: Project }) {
       <DeployCard key={`deploy-${p.id}`} p={p} />
 
       {p.localUrl && <CapturesCard key={`captures-${p.id}`} p={p} />}
+{p.localUrl && <SiteCheckCard key={`sitecheck-${p.id}`} p={p} />}
 
       {(PHP_KINDS.includes(p.kind) || hasDb) && (
         <div className={`grid gap-4 ${PHP_KINDS.includes(p.kind) && hasDb ? "grid-cols-2 max-[1100px]:grid-cols-1" : ""}`}>

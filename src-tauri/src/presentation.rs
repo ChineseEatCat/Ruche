@@ -127,6 +127,8 @@ struct Cdp {
     _browser: Browser,
     ws: TcpStream,
     id: u64,
+    /// Événements reçus (domaines activés : console, erreurs…), vidés par l'appelant.
+    events: Vec<serde_json::Value>,
 }
 
 /// Navigateur arrêté dès qu'il n'est plus utilisé, même après une erreur.
@@ -162,7 +164,7 @@ impl Cdp {
         let list: serde_json::Value = serde_json::from_str(&http_get(port, "/json/list")?).map_err(|e| e.to_string())?;
         let ws_url = list.as_array().and_then(|l| l.iter().find(|t| t["type"] == "page")).and_then(|t| t["webSocketDebuggerUrl"].as_str()).ok_or("onglet du navigateur introuvable")?;
         let path = ws_url.splitn(4, '/').nth(3).map(|p| format!("/{p}")).ok_or("adresse DevTools illisible")?;
-        Ok(Cdp { ws: ws_connect(port, &path)?, _browser: browser, id: 0 })
+        Ok(Cdp { ws: ws_connect(port, &path)?, _browser: browser, id: 0, events: Vec::new() })
     }
 
     /// Appelle une méthode et attend sa réponse (les événements reçus entre-temps sont ignorés).
@@ -178,12 +180,14 @@ impl Cdp {
                     None => Ok(reply["result"].clone()),
                 };
             }
+            if reply.get("method").is_some() && self.events.len() < 500 {
+                self.events.push(reply);
+            }
         }
     }
 
-    /// PNG de la page entière (hauteur limitée à 16 000 px), largeur `width`, écran de `height` px.
-    fn full_page(&mut self, url: &str, width: u32, height: u32, mobile: bool) -> Result<Vec<u8>, String> {
-        use base64::Engine;
+    /// Ouvre `url` dans un écran de `width` × `height` px, attend le chargement puis 1,5 s pour les scripts.
+    fn open(&mut self, url: &str, width: u32, height: u32, mobile: bool) -> Result<(), String> {
         use serde_json::json;
         self.call("Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": mobile }))?;
         let nav = self.call("Page.navigate", json!({ "url": url }))?;
@@ -199,6 +203,14 @@ impl Cdp {
             std::thread::sleep(Duration::from_millis(250));
         }
         std::thread::sleep(Duration::from_millis(1500));
+        Ok(())
+    }
+
+    /// PNG de la page entière (hauteur limitée à 16 000 px), largeur `width`, écran de `height` px.
+    fn full_page(&mut self, url: &str, width: u32, height: u32, mobile: bool) -> Result<Vec<u8>, String> {
+        use base64::Engine;
+        use serde_json::json;
+        self.open(url, width, height, mobile)?;
         let metrics = self.call("Page.getLayoutMetrics", json!({}))?;
         let full = metrics["cssContentSize"]["height"].as_f64().or(metrics["contentSize"]["height"].as_f64()).unwrap_or(height as f64);
         let h = full.ceil().clamp(height as f64, 16_000.0);
@@ -209,6 +221,142 @@ impl Cdp {
         base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str().unwrap_or_default()).map_err(|e| e.to_string())
     }
 }
+// ---------- Vérification du site du projet ----------
+
+/// Problèmes d'une page du site local.
+#[derive(serde::Serialize, Default, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PageReport {
+    path: String,
+    /// Code HTTP de la page (0 = inconnu).
+    status: u16,
+    /// Temps de chargement complet.
+    ms: u64,
+    /// Erreurs JavaScript et ressources introuvables (console).
+    errors: Vec<String>,
+    broken_images: Vec<String>,
+    /// Images sans attribut `alt` (accessibilité).
+    missing_alt: u32,
+    /// Pages qui ont un lien vers celle-ci (pour retrouver un lien cassé).
+    linked_from: Vec<String>,
+}
+
+/// Liens que la vérification ne suit jamais : en GET, ils peuvent modifier la base ou fermer la session.
+fn risky_link(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    ["delete", "supprim", "remove", "destroy", "logout", "deconnex", "déconnex", "signout", "sign-out", "reset", "drop", "truncate", "/admin/"]
+        .iter()
+        .any(|w| p.contains(w))
+}
+
+/// `http://localhost/projet/produits?page=2#haut` → `/produits?page=2` si l'adresse est dans le site, sinon None.
+fn local_path(base: &str, href: &str) -> Option<String> {
+    let rest = href.strip_prefix(base.trim_end_matches('/'))?;
+    let rest = rest.split('#').next().unwrap_or_default();
+    let path = if rest.is_empty() { "/".to_string() } else { rest.to_string() };
+    (path.starts_with('/') || path.starts_with('?')).then(|| if path.starts_with('?') { format!("/{path}") } else { path })
+}
+
+/// Informations lues dans la page ouverte.
+const PAGE_INFO: &str = r#"(() => {
+  const nav = performance.getEntriesByType('navigation')[0];
+  const imgs = [...document.images];
+  return JSON.stringify({
+    status: nav ? nav.responseStatus || 0 : 0,
+    ms: nav ? Math.round(nav.duration) : 0,
+    links: [...document.querySelectorAll('a[href]')].map(a => a.href),
+    broken: imgs.filter(i => i.complete && i.naturalWidth === 0 && i.currentSrc).map(i => i.currentSrc),
+    missingAlt: imgs.filter(i => !i.hasAttribute('alt')).length,
+  });
+})()"#;
+
+/// Erreurs de la console : exceptions, `console.error`, ressources introuvables (404…).
+fn console_errors(events: &[serde_json::Value]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in events {
+        let p = &e["params"];
+        let text = match e["method"].as_str() {
+            Some("Runtime.exceptionThrown") => {
+                let d = &p["exceptionDetails"];
+                d["exception"]["description"].as_str().or(d["text"].as_str()).map(|t| t.lines().next().unwrap_or(t).to_string())
+            }
+            Some("Runtime.consoleAPICalled") if p["type"] == "error" => {
+                Some(p["args"].as_array().into_iter().flatten().filter_map(|a| a["value"].as_str().or(a["description"].as_str())).collect::<Vec<_>>().join(" "))
+            }
+            Some("Log.entryAdded") if p["entry"]["level"] == "error" => {
+                let entry = &p["entry"];
+                Some(match entry["url"].as_str() {
+                    Some(url) if !url.is_empty() => format!("{} ({url})", entry["text"].as_str().unwrap_or_default()),
+                    _ => entry["text"].as_str().unwrap_or_default().to_string(),
+                })
+            }
+            _ => None,
+        };
+        if let Some(t) = text.filter(|t| !t.is_empty()) {
+            let t: String = t.chars().take(300).collect();
+            if !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+/// Parcourt le site local du projet depuis `/` (liens internes, 30 pages au plus) et relève par page :
+/// code HTTP, temps de chargement, erreurs de la console, images cassées, images sans `alt`.
+/// Les liens qui ressemblent à une action (supprimer, déconnexion…) ne sont jamais suivis.
+#[tauri::command(async)]
+pub fn project_site_check(app: AppHandle, id: String) -> Result<Vec<PageReport>, String> {
+    use serde_json::json;
+    let p = find(&app, &id)?;
+    let base = p.local_url.filter(|u| u.starts_with("http://") || u.starts_with("https://")).ok_or("aucune adresse locale dans la fiche du projet")?;
+    let profile = app.path().app_data_dir().map_err(|e| e.to_string())?.join("captures");
+    let mut cdp = Cdp::launch(&edge()?, &profile)?;
+    cdp.call("Runtime.enable", json!({}))?;
+    cdp.call("Log.enable", json!({}))?;
+    let mut queue = vec!["/".to_string()];
+    let mut reports: Vec<PageReport> = Vec::new();
+    let mut origins: Vec<(String, String)> = Vec::new();
+    let mut i = 0;
+    while i < queue.len() && reports.len() < 30 {
+        let path = queue[i].clone();
+        i += 1;
+        let url = format!("{}{path}", base.trim_end_matches('/'));
+        cdp.events.clear();
+        let mut report = PageReport { path: path.clone(), ..Default::default() };
+        if let Err(e) = cdp.open(&url, 1440, 900, false) {
+            report.errors.push(e);
+            reports.push(report);
+            continue;
+        }
+        let info = cdp.call("Runtime.evaluate", json!({ "expression": PAGE_INFO, "returnByValue": true }))?;
+        let info: serde_json::Value = serde_json::from_str(info["result"]["value"].as_str().unwrap_or("{}")).unwrap_or_default();
+        report.status = info["status"].as_u64().unwrap_or(0) as u16;
+        report.ms = info["ms"].as_u64().unwrap_or(0);
+        report.missing_alt = info["missingAlt"].as_u64().unwrap_or(0) as u32;
+        report.broken_images = info["broken"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(String::from)).take(20).collect();
+        report.errors = console_errors(&cdp.events);
+        for href in info["links"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+            let Some(target) = local_path(&base, href) else { continue };
+            if risky_link(&target) || target.len() > 200 {
+                continue;
+            }
+            if !queue.contains(&target) {
+                queue.push(target.clone());
+            }
+            // Origine du lien, pour retrouver un lien cassé
+            if !origins.contains(&(target.clone(), path.clone())) {
+                origins.push((target, path.clone()));
+            }
+        }
+        reports.push(report);
+    }
+    for r in &mut reports {
+        r.linked_from = origins.iter().filter(|(t, f)| *t == r.path && *f != r.path).map(|(_, f)| f.clone()).take(5).collect();
+    }
+    Ok(reports)
+}
+
 /// GET sur le serveur DevTools local ; corps de la réponse.
 fn http_get(port: u16, path: &str) -> Result<String, String> {
     let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
@@ -327,6 +475,28 @@ mod tests {
         assert_eq!(f.len(), 2 + 4 + 3);
         assert_eq!(&ws_frame(&[0; 300])[1..4], &[0x80 | 126, 1, 44]);
         assert_eq!(ws_frame(&[0; 70_000])[1], 0x80 | 127);
+    }
+
+    #[test]
+    fn site_paths() {
+        let base = "http://localhost/projet";
+        assert_eq!(local_path(base, "http://localhost/projet/produits?page=2#haut").as_deref(), Some("/produits?page=2"));
+        assert_eq!(local_path(base, "http://localhost/projet").as_deref(), Some("/"));
+        assert_eq!(local_path(base, "http://localhost/projet?x=1").as_deref(), Some("/?x=1"));
+        assert_eq!(local_path(base, "http://localhost/projet2/x"), None);
+        assert_eq!(local_path(base, "https://github.com/x"), None);
+        assert!(risky_link("/produit/5/delete") && risky_link("/logout") && risky_link("/Supprimer?id=2") && !risky_link("/produits"));
+    }
+
+    #[test]
+    fn console() {
+        let ev = serde_json::json!([
+            { "method": "Runtime.exceptionThrown", "params": { "exceptionDetails": { "exception": { "description": "TypeError: x is null\n    at app.js:3" } } } },
+            { "method": "Log.entryAdded", "params": { "entry": { "level": "error", "text": "Failed to load resource: 404", "url": "http://localhost/a.css" } } },
+            { "method": "Runtime.consoleAPICalled", "params": { "type": "log", "args": [{ "value": "ok" }] } },
+            { "method": "Runtime.consoleAPICalled", "params": { "type": "error", "args": [{ "value": "boum" }] } },
+        ]);
+        assert_eq!(console_errors(ev.as_array().unwrap()), ["TypeError: x is null", "Failed to load resource: 404 (http://localhost/a.css)", "boum"]);
     }
 
     #[test]

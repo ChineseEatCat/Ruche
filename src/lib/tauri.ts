@@ -548,6 +548,18 @@ export const projectPresent = (id: string) => invoke<void>("project_present", { 
 /** Captures des pages (chemins commençant par /) dans docs/captures du projet ; renvoie les fichiers créés. */
 export const projectScreenshots = (id: string, pages: string[], mobile: boolean) => invoke<string[]>("project_screenshots", { id, pages, mobile });
 
+/** Page du site local vérifiée : code HTTP, temps, erreurs de la console, images cassées ou sans alt. */
+export interface PageReport {
+  path: string;
+  status: number;
+  ms: number;
+  errors: string[];
+  brokenImages: string[];
+  missingAlt: number;
+  linkedFrom: string[];
+}
+export const projectSiteCheck = (id: string) => invoke<PageReport[]>("project_site_check", { id });
+
 /** Boîte mail de dev : serveur SMTP local (localhost:1025). */
 export interface MailSummary {
   id: string;
