@@ -269,6 +269,59 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// Part d'un auteur dans un projet de groupe.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Contributor {
+    name: String,
+    commits: u32,
+    added: u64,
+    removed: u64,
+    /// Fichiers différents touchés.
+    files: u32,
+}
+
+/// Sortie de `git log --numstat --format=%x1e%aN%x1f%aE` → auteurs (regroupés par e-mail), du plus actif au moins actif.
+fn contributors(log: &str) -> Vec<Contributor> {
+    let mut by: Vec<(String, Contributor, std::collections::HashSet<String>)> = Vec::new();
+    for record in log.split('\u{1e}').filter(|r| !r.trim().is_empty()) {
+        let mut lines = record.lines();
+        let Some((name, email)) = lines.next().and_then(|l| l.split_once('\u{1f}')) else { continue };
+        let key = email.trim().to_lowercase();
+        let i = by.iter().position(|(k, ..)| *k == key).unwrap_or_else(|| {
+            by.push((key, Contributor { name: name.trim().into(), commits: 0, added: 0, removed: 0, files: 0 }, Default::default()));
+            by.len() - 1
+        });
+        let (_, c, files) = &mut by[i];
+        c.commits += 1;
+        for l in lines {
+            let mut parts = l.splitn(3, '\t');
+            let (Some(a), Some(r), Some(path)) = (parts.next(), parts.next(), parts.next()) else { continue };
+            // « - » : fichier binaire, aucune ligne comptée
+            c.added += a.parse::<u64>().unwrap_or(0);
+            c.removed += r.parse::<u64>().unwrap_or(0);
+            files.insert(path.to_string());
+        }
+    }
+    let mut out: Vec<Contributor> = by.into_iter().map(|(_, mut c, f)| (c.files = f.len() as u32, c).1).collect();
+    out.sort_by(|a, b| (b.added + b.removed).cmp(&(a.added + a.removed)).then(b.commits.cmp(&a.commits)));
+    out
+}
+
+/// Part de chacun dans le projet (commits, lignes, fichiers), depuis `since` (secondes Unix) ou depuis le début.
+/// Fusions et fichiers de verrouillage des dépendances exclus.
+#[tauri::command(async)]
+pub fn project_contributors(app: AppHandle, id: String, since: Option<i64>) -> Result<Vec<Contributor>, String> {
+    let p = find(&app, &id)?;
+    let since = since.map(|s| format!("--since=@{s}"));
+    let mut args = vec!["log", "--no-merges", "--numstat", "--format=%x1e%aN%x1f%aE"];
+    if let Some(s) = &since {
+        args.push(s);
+    }
+    args.extend(["--", ".", ":(exclude)package-lock.json", ":(exclude)composer.lock", ":(exclude)yarn.lock", ":(exclude)pnpm-lock.yaml"]);
+    let log = git(Path::new(&p.path), &args).ok_or("historique Git illisible")?;
+    Ok(contributors(&log))
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GitInfo {
@@ -1114,6 +1167,16 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contributors_by_email() {
+        let log = "\u{1e}Léa\u{1f}lea@x.fr\n\n10\t2\tsrc/a.php\n-\t-\tlogo.png\n\u{1e}Tom\u{1f}tom@x.fr\n\n1\t0\tREADME.md\n\u{1e}lea\u{1f}LEA@x.fr\n\n3\t1\tsrc/a.php\n";
+        let c = contributors(log);
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0], Contributor { name: "Léa".into(), commits: 2, added: 13, removed: 3, files: 2 });
+        assert_eq!(c[1].name, "Tom");
+        assert!(contributors("").is_empty());
+    }
 
     #[test]
     fn forget_profile() {

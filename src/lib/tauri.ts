@@ -207,6 +207,15 @@ export interface ProjectInfo {
 
 export type ProjectFields = Pick<Project, "name" | "editor" | "services" | "localUrl" | "npmScript" | "extraScripts" | "nodeVersion" | "php" | "host" | "database" | "containers" | "profileIds">;
 
+/** Part d'un auteur dans un projet de groupe. */
+export interface Contributor {
+  name: string;
+  commits: number;
+  added: number;
+  removed: number;
+  files: number;
+}
+export const projectContributors = (id: string, since: number | null) => invoke<Contributor[]>("project_contributors", { id, since });
 export const projectsList = () => invoke<Project[]>("projects_list");
 export const profileForget = (id: string, fallback: string) => invoke<void>("profile_forget", { id, fallback });
 export const projectAdd = (profileId: string) => invoke<Project | null>("project_add", { profileId });

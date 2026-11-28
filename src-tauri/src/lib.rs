@@ -134,6 +134,7 @@ pub fn run() {
             projects::project_export_zip,
             projects::project_error_tail,
             projects::project_open_at,
+            projects::project_contributors,
             precheck::project_precheck,
             presentation::project_http_check,
             api::api_send,

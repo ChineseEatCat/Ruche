@@ -29,6 +29,7 @@ import { elapsed, endPresentation, startPresentation } from "./presentation";
 import InstallDialog from "./InstallDialog";
 import SupabaseCard from "./SupabaseCard";
 import DeployCard from "./DeployCard";
+import ContributorsCard from "./ContributorsCard";
 
 const btn =
   "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -1296,6 +1297,8 @@ function ProjectDetail({ p }: { p: Project }) {
       </div>
 
       <DeadlinesCard p={p} />
+
+      {info?.git && <ContributorsCard key={`contributors-${p.id}`} p={p} />}
 
       <div className="grid gap-4 grid-cols-2 max-[1100px]:grid-cols-1">
         <DeliveryCard key={`delivery-${p.id}`} p={p} hasDb={hasDb} />
