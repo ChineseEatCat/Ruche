@@ -95,7 +95,7 @@ fn capture_names(pages: &[String]) -> Vec<String> {
 }
 
 /// Captures d'écran des pages du projet (Edge sans fenêtre) dans `docs/captures` : pour le README, le dossier
-/// écrit ou le zip du rendu. Ordinateur (1440×900) et, en option, téléphone (390×844). Renvoie les fichiers créés.
+/// écrit ou le zip du rendu. Page entière, ordinateur (1440 px) et, en option, téléphone (390 px). Renvoie les fichiers créés.
 #[tauri::command(async)]
 pub fn project_screenshots(app: AppHandle, id: String, pages: Vec<String>, mobile: bool) -> Result<Vec<String>, String> {
     let p = find(&app, &id)?;
@@ -103,36 +103,209 @@ pub fn project_screenshots(app: AppHandle, id: String, pages: Vec<String>, mobil
     if pages.is_empty() || pages.len() > 20 || !pages.iter().all(|x| valid_page(x)) {
         return Err("pages invalides : une par ligne, commençant par /".into());
     }
-    let edge = edge()?;
     let dir = PathBuf::from(&p.path).join(r"docs\captures");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let profile = app.path().app_data_dir().map_err(|e| e.to_string())?.join("captures");
-    let sizes: &[(&str, &str)] = if mobile { &[("", "1440,900"), ("-mobile", "390,844")] } else { &[("", "1440,900")] };
+    let mut cdp = Cdp::launch(&edge()?, &profile)?;
+    let sizes: &[(&str, u32, u32, bool)] = if mobile { &[("", 1440, 900, false), ("-mobile", 390, 844, true)] } else { &[("", 1440, 900, false)] };
     let mut done = Vec::new();
     for (page, name) in pages.iter().zip(capture_names(&pages)) {
         let url = format!("{}{page}", base.trim_end_matches('/'));
-        for (suffix, size) in sizes {
+        for &(suffix, width, height, phone) in sizes {
             let file = dir.join(format!("{name}{suffix}.png"));
-            let _ = std::fs::remove_file(&file);
-            // ponytail: pas de délai max ; --virtual-time-budget laisse 5 s aux scripts de la page avant la capture
-            let out = Command::new(&edge)
-                .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--virtual-time-budget=5000"])
-                .arg(format!("--user-data-dir={}", profile.display()))
-                .arg(format!("--window-size={size}"))
-                .arg(format!("--screenshot={}", file.display()))
-                .arg(&url)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .output()
-                .map_err(|e| e.to_string())?;
-            if !file.is_file() {
-                return Err(format!("capture de {url} impossible (code {:?})", out.status.code()));
-            }
+            let png = cdp.full_page(&url, width, height, phone)?;
+            std::fs::write(&file, png).map_err(|e| e.to_string())?;
             done.push(file.strip_prefix(&p.path).unwrap_or(&file).to_string_lossy().to_string());
         }
     }
     Ok(done)
+}
+
+/// Navigateur sans fenêtre piloté par le protocole DevTools (seul moyen de capturer la page entière),
+/// sur 127.0.0.1 et un port choisi par le navigateur ; arrêté avec cette valeur.
+struct Cdp {
+    _browser: Browser,
+    ws: TcpStream,
+    id: u64,
+}
+
+/// Navigateur arrêté dès qu'il n'est plus utilisé, même après une erreur.
+struct Browser(std::process::Child);
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Cdp {
+    fn launch(browser: &std::path::Path, profile: &std::path::Path) -> Result<Self, String> {
+        let port_file = profile.join("DevToolsActivePort");
+        let _ = std::fs::remove_file(&port_file);
+        let browser = Browser(Command::new(browser)
+            .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--remote-debugging-port=0"])
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg("about:blank")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?);
+        // Port écrit par le navigateur une fois prêt
+        let port: u16 = (0..75)
+            .find_map(|_| {
+                std::thread::sleep(Duration::from_millis(200));
+                std::fs::read_to_string(&port_file).ok()?.lines().next()?.trim().parse().ok()
+            })
+            .ok_or("le navigateur sans fenêtre n'a pas démarré")?;
+        let list: serde_json::Value = serde_json::from_str(&http_get(port, "/json/list")?).map_err(|e| e.to_string())?;
+        let ws_url = list.as_array().and_then(|l| l.iter().find(|t| t["type"] == "page")).and_then(|t| t["webSocketDebuggerUrl"].as_str()).ok_or("onglet du navigateur introuvable")?;
+        let path = ws_url.splitn(4, '/').nth(3).map(|p| format!("/{p}")).ok_or("adresse DevTools illisible")?;
+        Ok(Cdp { ws: ws_connect(port, &path)?, _browser: browser, id: 0 })
+    }
+
+    /// Appelle une méthode et attend sa réponse (les événements reçus entre-temps sont ignorés).
+    fn call(&mut self, method: &str, params: serde_json::Value) -> Result<serde_json::Value, String> {
+        self.id += 1;
+        let msg = serde_json::json!({ "id": self.id, "method": method, "params": params }).to_string();
+        self.ws.write_all(&ws_frame(msg.as_bytes())).map_err(|e| e.to_string())?;
+        loop {
+            let reply: serde_json::Value = serde_json::from_slice(&ws_read(&mut self.ws)?).map_err(|e| e.to_string())?;
+            if reply["id"] == self.id {
+                return match reply.get("error") {
+                    Some(e) => Err(format!("{method} : {}", e["message"].as_str().unwrap_or("erreur"))),
+                    None => Ok(reply["result"].clone()),
+                };
+            }
+        }
+    }
+
+    /// PNG de la page entière (hauteur limitée à 16 000 px), largeur `width`, écran de `height` px.
+    fn full_page(&mut self, url: &str, width: u32, height: u32, mobile: bool) -> Result<Vec<u8>, String> {
+        use base64::Engine;
+        use serde_json::json;
+        self.call("Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": height, "deviceScaleFactor": 1, "mobile": mobile }))?;
+        let nav = self.call("Page.navigate", json!({ "url": url }))?;
+        if let Some(err) = nav["errorText"].as_str().filter(|e| !e.is_empty()) {
+            return Err(format!("{url} : {err}"));
+        }
+        // Chargée, puis 1,5 s pour les scripts et les animations d'arrivée
+        for _ in 0..80 {
+            let r = self.call("Runtime.evaluate", json!({ "expression": "document.readyState", "returnByValue": true }))?;
+            if r["result"]["value"] == "complete" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        let metrics = self.call("Page.getLayoutMetrics", json!({}))?;
+        let full = metrics["cssContentSize"]["height"].as_f64().or(metrics["contentSize"]["height"].as_f64()).unwrap_or(height as f64);
+        let h = full.ceil().clamp(height as f64, 16_000.0);
+        let shot = self.call(
+            "Page.captureScreenshot",
+            json!({ "format": "png", "captureBeyondViewport": true, "clip": { "x": 0, "y": 0, "width": width, "height": h, "scale": 1 } }),
+        )?;
+        base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str().unwrap_or_default()).map_err(|e| e.to_string())
+    }
+}
+/// GET sur le serveur DevTools local ; corps de la réponse.
+fn http_get(port: u16, path: &str) -> Result<String, String> {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n").map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = s.read(&mut buf).map_err(|e| e.to_string())?;
+        raw.extend_from_slice(&buf[..n]);
+        let text = String::from_utf8_lossy(&raw);
+        if let Some((head, body)) = text.split_once("\r\n\r\n") {
+            let len = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok()));
+            if n == 0 || len.is_some_and(|len| body.len() >= len) {
+                return Ok(body.to_string());
+            }
+        } else if n == 0 {
+            return Err("réponse DevTools illisible".into());
+        }
+    }
+}
+
+/// Connexion WebSocket (RFC 6455) au serveur DevTools local.
+fn ws_connect(port: u16, path: &str) -> Result<TcpStream, String> {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    .map_err(|e| e.to_string())?;
+    // En-tête de la réponse, octet par octet pour ne rien lire au-delà
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        s.read_exact(&mut byte).map_err(|e| e.to_string())?;
+        head.push(byte[0]);
+    }
+    if !head.starts_with(b"HTTP/1.1 101") {
+        return Err("connexion DevTools refusée".into());
+    }
+    Ok(s)
+}
+
+/// Trame texte masquée (obligatoire du client vers le serveur).
+fn ws_frame(payload: &[u8]) -> Vec<u8> {
+    const MASK: [u8; 4] = [0x52, 0x75, 0x63, 0x68];
+    let mut f = vec![0x81];
+    match payload.len() {
+        n if n < 126 => f.push(0x80 | n as u8),
+        n if n <= 0xFFFF => {
+            f.push(0x80 | 126);
+            f.extend_from_slice(&(n as u16).to_be_bytes());
+        }
+        n => {
+            f.push(0x80 | 127);
+            f.extend_from_slice(&(n as u64).to_be_bytes());
+        }
+    }
+    f.extend_from_slice(&MASK);
+    f.extend(payload.iter().enumerate().map(|(i, b)| b ^ MASK[i % 4]));
+    f
+}
+
+/// Message complet du serveur (trames de suite rassemblées, ping ignorés).
+fn ws_read(s: &mut TcpStream) -> Result<Vec<u8>, String> {
+    let mut msg = Vec::new();
+    loop {
+        let mut h = [0u8; 2];
+        s.read_exact(&mut h).map_err(|e| format!("DevTools : {e}"))?;
+        let len = match h[1] & 0x7F {
+            126 => {
+                let mut b = [0u8; 2];
+                s.read_exact(&mut b).map_err(|e| e.to_string())?;
+                u16::from_be_bytes(b) as usize
+            }
+            127 => {
+                let mut b = [0u8; 8];
+                s.read_exact(&mut b).map_err(|e| e.to_string())?;
+                u64::from_be_bytes(b) as usize
+            }
+            n => n as usize,
+        };
+        if len > 200 << 20 {
+            return Err("réponse DevTools trop grande".into());
+        }
+        let mut payload = vec![0u8; len];
+        s.read_exact(&mut payload).map_err(|e| e.to_string())?;
+        match h[0] & 0x0F {
+            0x8 => return Err("connexion DevTools fermée".into()),
+            0x9 | 0xA => continue,
+            _ => msg.extend_from_slice(&payload),
+        }
+        if h[0] & 0x80 != 0 {
+            return Ok(msg);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -145,6 +318,15 @@ mod tests {
         assert_eq!(split_url("http://localhost:8000"), Some(("localhost".into(), 8000, "/".into())));
         assert_eq!(split_url("http://localhost/mon-projet/public"), Some(("localhost".into(), 80, "/mon-projet/public".into())));
         assert_eq!(split_url("https://exemple.fr"), None);
+    }
+
+    #[test]
+    fn ws_frames() {
+        let f = ws_frame(b"abc");
+        assert_eq!(&f[..2], &[0x81, 0x83]);
+        assert_eq!(f.len(), 2 + 4 + 3);
+        assert_eq!(&ws_frame(&[0; 300])[1..4], &[0x80 | 126, 1, 44]);
+        assert_eq!(ws_frame(&[0; 70_000])[1], 0x80 | 127);
     }
 
     #[test]

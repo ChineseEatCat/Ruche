@@ -1287,26 +1287,26 @@ function ProjectDetail({ p }: { p: Project }) {
 
       <div className="grid gap-4 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] max-[1100px]:grid-cols-1">
         <GitCard info={info} reload={inspect} />
-        <ConfigCard key={p.id} p={p} info={info} />
+        <ConfigCard key={`config-${p.id}`} p={p} info={info} />
       </div>
 
       <div className="grid gap-4 grid-cols-2 max-[1100px]:grid-cols-1">
-        <LinksCard key={p.id} p={p} />
+        <LinksCard key={`links-${p.id}`} p={p} />
         <ProjectNotesCard p={p} />
       </div>
 
       <DeadlinesCard p={p} />
 
       <div className="grid gap-4 grid-cols-2 max-[1100px]:grid-cols-1">
-        <DeliveryCard key={p.id} p={p} hasDb={hasDb} />
-        <PresentationCard key={p.id} p={p} hasDb={hasDb} />
+        <DeliveryCard key={`delivery-${p.id}`} p={p} hasDb={hasDb} />
+        <PresentationCard key={`presentation-${p.id}`} p={p} hasDb={hasDb} />
       </div>
 
       <SupabaseCard key={`supabase-${p.id}`} p={p} />
 
-      <DeployCard p={p} />
+      <DeployCard key={`deploy-${p.id}`} p={p} />
 
-      {p.localUrl && <CapturesCard key={p.id} p={p} />}
+      {p.localUrl && <CapturesCard key={`captures-${p.id}`} p={p} />}
 
       {(PHP_KINDS.includes(p.kind) || hasDb) && (
         <div className={`grid gap-4 ${PHP_KINDS.includes(p.kind) && hasDb ? "grid-cols-2 max-[1100px]:grid-cols-1" : ""}`}>
@@ -1315,14 +1315,14 @@ function ProjectDetail({ p }: { p: Project }) {
         </div>
       )}
 
-      {info?.git && <GitPanel key={p.id} p={p} reload={inspect} />}
+      {info?.git && <GitPanel key={`git-${p.id}`} p={p} reload={inspect} />}
 
-      {!!info?.envFiles.length && !hasDb && <EnvDbCard key={p.id} p={p} />}
+      {!!info?.envFiles.length && !hasDb && <EnvDbCard key={`envdb-${p.id}`} p={p} />}
 
-      {!!info?.envFiles.length && <EnvCard key={p.id} p={p} files={info.envFiles} reload={inspect} />}
+      {!!info?.envFiles.length && <EnvCard key={`env-${p.id}`} p={p} files={info.envFiles} reload={inspect} />}
 
       {p.npmScript && <LogsCard p={p} />}
-      <FileLogsCard key={p.id} p={p} />
+      <FileLogsCard key={`filelogs-${p.id}`} p={p} />
 
       {info?.readme && (
         <Card title="README">
