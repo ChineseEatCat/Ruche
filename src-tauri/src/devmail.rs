@@ -53,7 +53,10 @@ pub fn devmail_start(app: AppHandle) -> Result<(), String> {
                 Ok((stream, _)) => {
                     let (app, folder) = (app.clone(), folder.clone());
                     std::thread::spawn(move || {
-                        for file in session(stream, &folder).unwrap_or_default() {
+                        // Mails gardés même si la connexion finit en erreur (délai dépassé d'un worker qui la garde ouverte)
+                        let mut saved = Vec::new();
+                        let _ = session(stream, &folder, &mut saved);
+                        for file in saved {
                             prune(&folder);
                             if let Some(m) = summary(&file) {
                                 let _ = app.emit_to("main", "devmail", m);
@@ -76,13 +79,12 @@ pub fn devmail_stop(app: AppHandle) {
     }
 }
 
-/// Dialogue SMTP minimal (HELO/EHLO, MAIL, RCPT, DATA, RSET, NOOP, QUIT). Renvoie les fichiers enregistrés.
-fn session(stream: TcpStream, folder: &Path) -> std::io::Result<Vec<PathBuf>> {
+/// Dialogue SMTP minimal (HELO/EHLO, MAIL, RCPT, DATA, RSET, NOOP, QUIT). Fichiers enregistrés ajoutés à `saved`.
+fn session(stream: TcpStream, folder: &Path, saved: &mut Vec<PathBuf>) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(60)))?;
     let mut w = stream.try_clone()?;
     let mut r = BufReader::new(stream);
-    let mut saved = Vec::new();
     w.write_all(b"220 ruche ESMTP\r\n")?;
     loop {
         let mut buf = Vec::new();
@@ -115,7 +117,7 @@ fn session(stream: TcpStream, folder: &Path) -> std::io::Result<Vec<PathBuf>> {
     }
     // Fermeture propre (FIN) : sans elle, Windows peut couper par un RST avant que le client lise « 221 »
     let _ = w.shutdown(std::net::Shutdown::Write);
-    Ok(saved)
+    Ok(())
 }
 
 /// Corps du message jusqu'à la ligne `.` ; points doublés retirés. None si trop gros.
@@ -288,7 +290,11 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let f2 = folder.clone();
-        let server = std::thread::spawn(move || session(listener.accept().unwrap().0, &f2).unwrap());
+        let server = std::thread::spawn(move || {
+            let mut saved = Vec::new();
+            session(listener.accept().unwrap().0, &f2, &mut saved).unwrap();
+            saved
+        });
         let mut c = TcpStream::connect(addr).unwrap();
         let mail = "From: Ruche <app@exemple.fr>\r\nTo: noann@exemple.fr\r\nSubject: =?UTF-8?B?UsOpaW5pdGlhbGlzYXRpb24=?=\r\n\
                     Content-Type: text/html; charset=utf-8\r\n\r\n<a href=\"http://mon-projet.test/reset?t=1&amp;u=2\">Lien</a>\r\n..point\r\n";

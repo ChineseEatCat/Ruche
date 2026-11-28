@@ -13,7 +13,7 @@ use tauri::AppHandle;
 
 use crate::projects;
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::services::win::CREATE_NO_WINDOW;
 
 fn run(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")

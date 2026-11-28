@@ -19,7 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::{node, services};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::services::win::CREATE_NO_WINDOW;
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -108,8 +108,7 @@ pub(crate) fn load(app: &AppHandle) -> Result<Vec<Project>, String> {
 
 fn save(app: &AppHandle, projects: &[Project]) -> Result<(), String> {
     let f = file(app)?;
-    fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(f, serde_json::to_string_pretty(projects).unwrap()).map_err(|e| e.to_string())
+    crate::write_json(&f, projects)
 }
 
 /// Relie une connexion du module Databases au projet.
@@ -1023,9 +1022,7 @@ pub fn project_install_deps(app: AppHandle, id: String, tool: String) -> Result<
     if out.status.success() {
         return Ok(());
     }
-    let text = String::from_utf8_lossy(&out.stderr).into_owned() + &String::from_utf8_lossy(&out.stdout);
-    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-    Err(format!("{} install : {}", args[0], lines[lines.len().saturating_sub(3)..].join(" ")))
+    Err(format!("{} install : {}", args[0], crate::setup::last_lines(&[out.stderr, out.stdout].concat(), 3)))
 }
 
 #[tauri::command(async)]

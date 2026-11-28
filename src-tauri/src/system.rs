@@ -277,9 +277,7 @@ pub fn system_set(app: AppHandle, autostart: bool, close_to_tray: bool, shortcut
     if shortcut != load(&app).shortcut {
         apply_shortcut(&app, &shortcut)?;
     }
-    let f = file(&app)?;
-    fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(f, serde_json::to_string_pretty(&System { autostart: false, close_to_tray, shortcut }).unwrap()).map_err(|e| e.to_string())?;
+    crate::write_json(&file(&app)?, &System { autostart: false, close_to_tray, shortcut })?;
     CLOSE_TO_TRAY.store(close_to_tray, Ordering::Relaxed);
     Ok(load(&app))
 }

@@ -38,11 +38,7 @@ fn load(app: &AppHandle) -> Vec<Item> {
 }
 
 fn save(app: &AppHandle, items: &[Item]) -> Result<(), String> {
-    let f = file(app)?;
-    if let Some(dir) = f.parent() {
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    fs::write(f, serde_json::to_string_pretty(items).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+    crate::write_json(&file(app)?, &items)
 }
 
 /// Suppression définitive : ce que l'élément garde ailleurs part aussi (mot de passe d'une connexion).

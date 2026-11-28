@@ -90,8 +90,7 @@ pub(crate) fn load_config(app: &AppHandle) -> Result<Config, String> {
 
 fn save_config(app: &AppHandle, config: &Config) -> Result<(), String> {
     let file = config_file(app)?;
-    fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(file, serde_json::to_string_pretty(config).unwrap()).map_err(|e| e.to_string())
+    crate::write_json(&file, config)
 }
 
 fn update_config(app: &AppHandle, id: &str, f: impl FnOnce(&mut ServiceConfig)) -> Result<Config, String> {
@@ -1173,6 +1172,13 @@ pub(crate) fn spawn_tracked(app: &AppHandle, id: &str, name: &str, mut cmd: Comm
     let name = name.to_string();
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     win::no_window(&mut cmd);
+    let state = app.state::<Services>();
+    // Vérification et lancement sous le même verrou : deux « Démarrer » simultanés (double clic) ne lancent
+    // qu'un processus. Sinon le second remplaçait le premier et la fermeture de son Job le tuait.
+    let mut running = state.running.lock().unwrap();
+    if running.contains_key(&id) {
+        return Ok(());
+    }
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
     // ponytail: affectation au Job juste après le lancement ; un fils créé dans cet intervalle
     // y échapperait (Apache crée le sien bien plus tard). Créer suspendu si ça pose problème.
@@ -1181,10 +1187,10 @@ pub(crate) fn spawn_tracked(app: &AppHandle, id: &str, name: &str, mut cmd: Comm
     job.set_kill_on_close(!load_config(app).is_ok_and(|c| c.keep_running));
     let pid = child.id();
 
-    let state = app.state::<Services>();
     state.errors.lock().unwrap().remove(&id);
     state.logs.lock().unwrap().remove(&id);
-    state.running.lock().unwrap().insert(id.clone(), Running { pid, job, stopping: false });
+    running.insert(id.clone(), Running { pid, job, stopping: false });
+    drop(running);
     pipe_logs(app, &id, child.stdout.take().unwrap());
     pipe_logs(app, &id, child.stderr.take().unwrap());
     log(app, &id, format!("» {name} démarré (PID {pid})"));
@@ -1195,7 +1201,12 @@ pub(crate) fn spawn_tracked(app: &AppHandle, id: &str, name: &str, mut cmd: Comm
     std::thread::spawn(move || {
         let code = child.wait().ok().and_then(|s| s.code());
         let state = watch_app.state::<Services>();
-        let expected = state.running.lock().unwrap().remove(&id).is_none_or(|r| r.stopping);
+        // Seulement notre entrée (même pid) : celle d'un processus relancé depuis reste suivie
+        let removed = {
+            let mut running = state.running.lock().unwrap();
+            if running.get(&id).is_some_and(|r| r.pid == pid) { running.remove(&id) } else { None }
+        };
+        let expected = removed.is_none_or(|r| r.stopping);
         if expected {
             log(&watch_app, &id, format!("» {name} arrêté"));
         } else {
@@ -1295,7 +1306,7 @@ pub(crate) mod win {
     use windows::Win32::System::JobObjects::*;
     use windows::Win32::System::Threading::*;
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     pub fn no_window(cmd: &mut Command) {
         cmd.creation_flags(CREATE_NO_WINDOW);

@@ -14,7 +14,7 @@ use tauri::AppHandle;
 
 use crate::services::{self, glob, version_key};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::services::win::CREATE_NO_WINDOW;
 
 #[derive(Serialize, Clone, Debug)]
 pub struct NodeInstall {

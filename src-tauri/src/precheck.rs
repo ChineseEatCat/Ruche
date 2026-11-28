@@ -11,7 +11,7 @@ use tauri::AppHandle;
 
 use crate::projects::{deliverable_files, find, git, tools_path};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::services::win::CREATE_NO_WINDOW;
 /// Occurrences listées par type de problème.
 const MAX_PER_KIND: usize = 15;
 

@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
@@ -47,13 +48,23 @@ pub(crate) fn roots() -> Vec<DriveRoot> {
     out
 }
 
+/// Racines trouvées par le dernier `drive_roots` : la navigation ne resonde pas les lettres de lecteur
+/// (un lecteur réseau déconnecté fait attendre Windows plusieurs secondes à chaque essai).
+static CACHE: Mutex<Vec<DriveRoot>> = Mutex::new(Vec::new());
+
 fn root(id: &str) -> Result<PathBuf, String> {
-    roots().into_iter().find(|r| r.id == id).map(|r| PathBuf::from(r.path)).ok_or_else(|| "dossier synchronisé introuvable".into())
+    let mut cache = CACHE.lock().unwrap();
+    if !cache.iter().any(|r| r.id == id) {
+        *cache = roots();
+    }
+    cache.iter().find(|r| r.id == id).map(|r| PathBuf::from(&r.path)).ok_or_else(|| "dossier synchronisé introuvable".into())
 }
 
 #[tauri::command(async)]
 pub fn drive_roots() -> Vec<DriveRoot> {
-    roots()
+    let list = roots();
+    *CACHE.lock().unwrap() = list.clone();
+    list
 }
 
 #[derive(Serialize)]

@@ -38,8 +38,7 @@ fn load(app: &AppHandle) -> Config {
 
 fn save(app: &AppHandle, c: &Config) -> Result<(), String> {
     let f = config_file(app)?;
-    fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(f, serde_json::to_string_pretty(c).unwrap()).map_err(|e| e.to_string())
+    crate::write_json(&f, c)
 }
 
 /// Connexion en cours : device_code gardé côté Rust.

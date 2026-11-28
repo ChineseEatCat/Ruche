@@ -38,8 +38,7 @@ fn load(app: &AppHandle) -> Result<Vec<Calendar>, String> {
 
 fn save(app: &AppHandle, list: &[Calendar]) -> Result<Vec<Calendar>, String> {
     let f = list_file(app)?;
-    fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(f, serde_json::to_string_pretty(list).unwrap()).map_err(|e| e.to_string())?;
+    crate::write_json(&f, &list)?;
     Ok(list.to_vec())
 }
 

@@ -6,7 +6,8 @@ import {
 import { setState, toast, useApp } from "../../lib/store";
 import { noteCreate, noteRead, noteRename, notesPickFolder, notesSearch, noteTrash, noteWrite, type NoteHit, type NoteNode, type NotesTree } from "../../lib/tauri";
 import type { ModuleDef } from "../registry";
-import { allNotes, baseName, loadNotes, parentOf, renderMarkdown, subtree } from "./notes";
+import { renderMarkdown } from "./markdown";
+import { allNotes, baseName, loadNotes, parentOf, subtree } from "./notes";
 
 const btn =
   "h-[32px] inline-flex items-center gap-1.5 px-3 rounded-[7px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";

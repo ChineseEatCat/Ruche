@@ -112,9 +112,7 @@ pub fn notes_pick_folder(app: AppHandle) -> Result<Option<Tree>, String> {
         return notes_tree(app);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
-    let f = config_file(&app)?;
-    fs::create_dir_all(f.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(f, serde_json::to_string_pretty(&Config { folder: Some(path.to_string_lossy().to_string()) }).unwrap()).map_err(|e| e.to_string())?;
+    crate::write_json(&config_file(&app)?, &Config { folder: Some(path.to_string_lossy().to_string()) })?;
     notes_tree(app)
 }
 

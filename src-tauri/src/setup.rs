@@ -20,7 +20,7 @@ use tauri_plugin_dialog::DialogExt;
 use crate::projects::{self, Project};
 use crate::{databases, node, services};
 
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use crate::services::win::CREATE_NO_WINDOW;
 /// Modèles de `.env` livrés avec les projets.
 const TEMPLATES: [&str; 4] = [".env.example", ".env.dist", ".env.sample", ".env.template"];
 /// Archive extraite : au plus 2 Go (archive piégée qui se décompresse à l'infini).
@@ -136,7 +136,8 @@ fn extract(zip: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn last_lines(bytes: &[u8], n: usize) -> String {
+/// Dernières lignes non vides d'une sortie de commande, sur une ligne (messages d'erreur).
+pub(crate) fn last_lines(bytes: &[u8], n: usize) -> String {
     let text = String::from_utf8_lossy(bytes);
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     lines[lines.len().saturating_sub(n)..].join(" ")

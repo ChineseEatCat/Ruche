@@ -31,6 +31,17 @@ mod webspaces;
 mod user_files;
 mod vhosts;
 
+/// Fichier JSON de données écrit d'un coup : fichier temporaire puis remplacement (atomique sur NTFS).
+/// Une coupure pendant l'écriture laisse l'ancienne version, jamais un fichier vide ou coupé.
+pub(crate) fn write_json<T: serde::Serialize + ?Sized>(path: &std::path::Path, value: &T) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, serde_json::to_string_pretty(value).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Ruche relancé en administrateur pour le seul fichier hosts
@@ -286,4 +297,17 @@ pub fn run() {
                 terminal::close_all(app);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn json_replaced_whole() {
+        let f = std::env::temp_dir().join(format!("ruche-json-{}", std::process::id())).join("data.json");
+        super::write_json(&f, &vec![1, 2, 3]).unwrap();
+        super::write_json(&f, &vec![4]).unwrap();
+        assert_eq!(serde_json::from_str::<Vec<u8>>(&std::fs::read_to_string(&f).unwrap()).unwrap(), vec![4]);
+        assert!(!f.with_extension("json.tmp").exists());
+        let _ = std::fs::remove_dir_all(f.parent().unwrap());
+    }
 }

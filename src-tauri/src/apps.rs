@@ -42,10 +42,7 @@ fn load(app: &AppHandle) -> Result<Option<Vec<InstalledApp>>, String> {
 }
 
 fn save(app: &AppHandle, apps: &[InstalledApp]) -> Result<(), String> {
-    let dir = data_dir(app)?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let text = serde_json::to_string_pretty(apps).map_err(|e| e.to_string())?;
-    fs::write(dir.join("apps.json"), text).map_err(|e| e.to_string())
+    crate::write_json(&data_dir(app)?.join("apps.json"), &apps)
 }
 
 fn find(app: &AppHandle, id: &str) -> Result<InstalledApp, String> {

@@ -55,9 +55,8 @@ pub fn config_restore(app: AppHandle, files: Map<String, Value>) -> Result<(), S
         return Err(format!("sauvegarde invalide ({name})"));
     }
     let dir = data_dir(&app)?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (name, v) in files {
-        fs::write(dir.join(&name), serde_json::to_string_pretty(&v).unwrap()).map_err(|e| e.to_string())?;
+        crate::write_json(&dir.join(&name), &v)?;
     }
     Ok(())
 }
