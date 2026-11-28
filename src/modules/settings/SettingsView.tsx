@@ -8,7 +8,7 @@ import { AppLogo, Avatar } from "../../components/Identity";
 import { modules, orderedSections } from "../registry";
 import { configure } from "../services/services";
 import { AddServiceCard, NodeCard, ServiceCard } from "../services/ServiceCards";
-import { workBackup, configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, updateCheck, updateInstall, type SystemSettings } from "../../lib/tauri";
+import { configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, updateCheck, updateInstall, type SystemSettings } from "../../lib/tauri";
 import { defaults, flushStore, type Data } from "../../lib/store";
 import { ago } from "../projects/projects";
 import { LockSection, TrashSection } from "./PrivacySections";
@@ -32,7 +32,6 @@ const input =
 function SystemSection() {
   const closeCheck = useApp((s) => s.closeCheck);
   const idle = useApp((s) => s.ui.webIdleMinutes);
-  const backup = useApp((s) => s.workBackup);
   const [sys, setSys] = useState<SystemSettings | null>(null);
   useEffect(() => {
     systemGet().then(setSys, () => {});
@@ -49,22 +48,6 @@ function SystemSection() {
       </Row>
       <Row label="Vérifier avant de fermer" hint="En quittant, Ruche signale les projets avec des fichiers modifiés ou des commits pas encore poussés.">
         <Switch on={closeCheck} label="Vérifier avant de fermer" onToggle={() => setState({ closeCheck: !closeCheck })} />
-      </Row>
-      <Row label="Sauvegarder le travail non poussé" hint="Toutes les heures, fichiers modifiés et commits pas encore poussés des projets copiés dans OneDrive > Ruche > Sauvegardes (7 jours, sans .env ni clés).">
-        <div className="flex items-center gap-3">
-          <button
-            className={btn}
-            onClick={() =>
-              workBackup().then(
-                (r) => toast(r.projects ? `${r.files} fichier(s) de ${r.projects} projet(s) sauvegardé(s)` : "Rien de nouveau à sauvegarder"),
-                (e) => toast(String(e)),
-              )
-            }
-          >
-            Maintenant
-          </button>
-          <Switch on={backup} label="Sauvegarder le travail non poussé" onToggle={() => setState({ workBackup: !backup })} />
-        </div>
       </Row>
       <Row label="Fermer les sites inutilisés" hint="Un site caché est mis en pause au bout d'1 min (Mail et Chat exceptés), puis fermé après ce délai. La connexion est gardée.">
         <select className={select} value={idle} onChange={(e) => setState((s) => ({ ui: { ...s.ui, webIdleMinutes: +e.target.value } }))}>

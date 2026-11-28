@@ -1,5 +1,4 @@
 mod api;
-mod worksave;
 mod tools;
 mod devmail;
 mod setup;
@@ -86,7 +85,6 @@ pub fn run() {
             terminal::term_close,
             system::system_get,
             system::ui_error_log,
-            worksave::work_backup,
             system::system_set,
             system::app_quit,
             system::quit_cancel,

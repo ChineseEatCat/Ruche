@@ -572,7 +572,6 @@ export const qrCode = (text: string) => invoke<{ size: number; dark: boolean[] }
 export const updateCheck = () => invoke<{ version: string; notes: string | null } | null>("update_check");
 export const updateInstall = () => invoke<void>("update_install");
 export const systemGet = () => invoke<SystemSettings>("system_get");
-export const workBackup = () => invoke<{ projects: number; files: number }>("work_backup");
 export const logUiError = (text: string) => invoke<void>("ui_error_log", { text });
 export const systemSet = (s: SystemSettings) =>
   invoke<SystemSettings>("system_set", { autostart: s.autostart, closeToTray: s.closeToTray, shortcut: s.shortcut });
