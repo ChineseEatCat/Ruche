@@ -266,7 +266,8 @@ export function ServiceCard({ svc }: { svc: ServiceConfig }) {
           </div>
         ) : svc.kind === "redis" ? (
           <span className="text-[13px] text-text-3">
-            Pas de version Windows officielle de Redis : installe Memurai (gratuit pour le dev) ou utilise celui de Laragon, puis choisis son programme.
+            Pas de version Windows officielle de Redis. Docker : image redis téléchargée au premier démarrage, Docker Desktop lancé. WSL2 : <code>sudo apt install redis-server</code> dans ta distribution, puis{" "}
+            <code>sudo systemctl disable --now redis-server</code> pour libérer le port. Sinon Memurai ou Laragon.
           </span>
         ) : (
           <DownloadPanel

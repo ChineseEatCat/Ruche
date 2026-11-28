@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
-const PIPE: &str = r"\\.\pipe\docker_engine";
+pub(crate) const PIPE: &str = r"\\.\pipe\docker_engine";
 
 /// Id ou nom de conteneur : lettres, chiffres, `_ . -` (rien qui change le chemin de la requête).
 fn valid_ref(s: &str) -> bool {

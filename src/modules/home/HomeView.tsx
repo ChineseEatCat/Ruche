@@ -117,7 +117,7 @@ export default function HomeView() {
     <>
       <div className="flex items-end gap-4">
         <div className="flex-1">
-          <h1 className="text-[26px] font-bold tracking-[-0.02em]">Bonjour {s.user.name}</h1>
+          <h1 className="text-[26px] font-bold tracking-[-0.02em]">{s.user.name ? `Bonjour ${s.user.name}` : "Bonjour"}</h1>
           <p className="text-text-2 mt-1">Tout ce qu'il te faut pour les cours et l'alternance, au même endroit.</p>
         </div>
         <div className="relative">

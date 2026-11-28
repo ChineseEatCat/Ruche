@@ -11,7 +11,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::fs;
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,8 @@ use tauri_plugin_dialog::DialogExt;
 
 const MAX_LOG_LINES: usize = 500;
 const STOP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Conteneur de Redis lancé par Docker Desktop.
+const REDIS_CONTAINER: &str = "ruche-redis";
 
 // ---------- Configuration (services.json) ----------
 
@@ -198,7 +201,46 @@ pub(crate) fn installs(kind: &str) -> Vec<Install> {
         }
     }
     found.sort_by(|a, b| a.0.cmp(&b.0));
-    found.into_iter().map(|(_, i)| i).collect()
+    let mut list: Vec<Install> = found.into_iter().map(|(_, i)| i).collect();
+    if kind == "redis" {
+        // En tête : une installation Windows reste le choix par défaut (`detect` prend la dernière)
+        list.splice(0..0, redis_engines());
+    }
+    list
+}
+
+/// Redis sans version Windows : aussi par WSL2 (redis-server installé dans la distribution) ou Docker Desktop.
+fn redis_engines() -> Vec<Install> {
+    let env = |k: &str, d: &str| PathBuf::from(std::env::var(k).unwrap_or_else(|_| d.into()));
+    let wsl = env("SystemRoot", r"C:\Windows").join(r"System32\wsl.exe");
+    let docker = env("ProgramFiles", r"C:\Program Files").join(r"Docker\Docker\resources\bin\docker.exe");
+    [(wsl, "WSL2"), (docker, "Docker")]
+        .into_iter()
+        .filter(|(p, _)| p.is_file())
+        .map(|(p, label)| Install { label: label.into(), binary: p.to_string_lossy().to_string(), downloaded: false })
+        .collect()
+}
+
+/// Nom du programme en minuscules : `docker.exe`, `wsl.exe`, `redis-server.exe`…
+fn exe_name(binary: &Path) -> String {
+    binary.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default()
+}
+
+/// `C:\Users\x\data` → `/mnt/c/Users/x/data` : dossier Windows vu depuis WSL.
+fn wsl_path(p: &Path) -> String {
+    let s = p.to_string_lossy().replace('\\', "/");
+    match s.split_once(":/") {
+        Some((d, rest)) if d.len() == 1 => format!("/mnt/{}/{rest}", d.to_ascii_lowercase()),
+        _ => s,
+    }
+}
+
+/// Arrêt propre de Redis (Windows, WSL ou Docker) : SHUTDOWN sur son port, qui enregistre dump.rdb.
+fn redis_shutdown(port: u16) -> bool {
+    let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(1)) else {
+        return false;
+    };
+    s.write_all(b"SHUTDOWN\r\n").is_ok()
 }
 
 fn detect(kind: &str) -> Option<PathBuf> {
@@ -252,7 +294,7 @@ fn valid_binary_name(kind: &str, file: &str) -> bool {
         "mysql" | "mariadb" => f == "mysqld.exe" || f == "mariadbd.exe",
         "postgres" => f == "postgres.exe",
         "mongodb" => f == "mongod.exe",
-        "redis" => f == "redis-server.exe" || f == "memurai.exe",
+        "redis" => ["redis-server.exe", "memurai.exe", "docker.exe", "wsl.exe"].contains(&f.as_str()),
         _ => false,
     }
 }
@@ -1154,7 +1196,24 @@ fn command_for(svc: &ServiceConfig, binary: &Path) -> Result<Command, String> {
             // Instantané dump.rdb dans le dossier choisi, sinon dans celui de Ruche ; écoute en local seulement
             let data = svc.dir.as_deref().map(PathBuf::from).unwrap_or_else(|| ruche_services().join(r"redis\data"));
             fs::create_dir_all(&data).map_err(|e| e.to_string())?;
-            cmd.arg("--port").arg(svc.port.to_string()).arg("--bind").arg("127.0.0.1").arg("--dir").arg(&data).current_dir(dir);
+            match exe_name(binary).as_str() {
+                // Image officielle (téléchargée au premier démarrage), port publié en local seulement
+                "docker.exe" => {
+                    cmd.args(["run", "--rm", "--name", REDIS_CONTAINER, "-p"])
+                        .arg(format!("127.0.0.1:{}:6379", svc.port))
+                        .arg("-v")
+                        .arg(format!("{}:/data", data.display()))
+                        .arg("redis:7-alpine");
+                }
+                // redis-server de la distribution WSL par défaut ; Windows le joint par localhost
+                "wsl.exe" => {
+                    cmd.args(["-e", "redis-server", "--port"]).arg(svc.port.to_string()).args(["--bind", "127.0.0.1", "--dir"]).arg(wsl_path(&data));
+                }
+                _ => {
+                    cmd.arg("--port").arg(svc.port.to_string()).arg("--bind").arg("127.0.0.1").arg("--dir").arg(&data);
+                }
+            }
+            cmd.current_dir(dir);
         }
         _ => return Err("type de service inconnu".into()),
     }
@@ -1180,6 +1239,17 @@ pub(crate) fn start(app: &AppHandle, id: &str, binary: Option<&Path>) -> Result<
     };
     if !binary.is_file() {
         return Err(format!("{} introuvable", binary.display()));
+    }
+    if svc.kind == "redis" && exe_name(&binary) == "docker.exe" {
+        if !Path::new(crate::docker::PIPE).exists() {
+            return Err("Docker Desktop n'est pas lancé".into());
+        }
+        // Conteneur resté d'une session interrompue (plantage, rebuild en dev) : il garderait le port.
+        // shortcut: retiré sans SHUTDOWN (perd ce qui a changé depuis son dernier dump.rdb), rare
+        let mut rm = Command::new(&binary);
+        rm.args(["rm", "-f", REDIS_CONTAINER]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        win::no_window(&mut rm);
+        let _ = rm.status();
     }
     if let Some(owner) = port_owner(svc.port) {
         let msg = format!("Port {} déjà utilisé par {} (PID {})", svc.port, owner.name, owner.pid);
@@ -1256,7 +1326,8 @@ pub(crate) fn spawn_tracked(app: &AppHandle, id: &str, name: &str, mut cmd: Comm
 /// Arrêt propre (signal d'arrêt d'Apache / MySQL / PostgreSQL), puis forcé après 10 s.
 pub(crate) fn stop(app: &AppHandle, id: &str) {
     let state = app.state::<Services>();
-    let kind = load_config(app).ok().and_then(|c| c.services.into_iter().find(|s| s.id == id)).map(|s| s.kind);
+    let svc = load_config(app).ok().and_then(|c| c.services.into_iter().find(|s| s.id == id));
+    let kind = svc.as_ref().map(|s| s.kind.clone());
     let pid = {
         let mut running = state.running.lock().unwrap();
         let Some(r) = running.get_mut(id) else { return };
@@ -1274,9 +1345,10 @@ pub(crate) fn stop(app: &AppHandle, id: &str) {
         Some("apache") => win::signal_event(&format!("ap{pid}_shutdown")),
         Some("mysql" | "mariadb") => win::signal_event(&format!("MySQLShutdown{pid}")),
         Some("postgres") => win::pg_fast_shutdown(pid),
-        // php -S : rien à sauvegarder. MongoDB, Redis : pas de signal possible sans console.
-        // ponytail: arrêt forcé de mongod (son journal rattrape au démarrage suivant) et de Redis (perd ce qui a
-        // changé depuis son dernier instantané dump.rdb) ; envoyer SHUTDOWN par son port si ça gêne
+        // Docker : Redis arrêté, le conteneur (--rm) et le client docker s'arrêtent avec lui
+        Some("redis") => svc.as_ref().is_some_and(|s| redis_shutdown(s.port)),
+        // php -S : rien à sauvegarder. MongoDB : pas de signal possible sans console.
+        // ponytail: arrêt forcé de mongod (son journal rattrape au démarrage suivant)
         _ => false,
     };
     let start = Instant::now();
@@ -1588,6 +1660,12 @@ pub(crate) mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wsl_paths() {
+        assert_eq!(wsl_path(Path::new(r"C:\Users\A B\redis\data")), "/mnt/c/Users/A B/redis/data");
+        assert_eq!(wsl_path(Path::new(r"D:\x")), "/mnt/d/x");
+    }
 
     #[test]
     fn versions_sort_numerically() {

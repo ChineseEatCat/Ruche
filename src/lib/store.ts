@@ -188,7 +188,8 @@ export interface AgendaEvent {
 const ALL = ["ecole", "entreprise", "perso"];
 
 export const defaults: Data = {
-  user: { name: "Noann", handle: "noann", avatar: null },
+  // Vide : demandé au premier lancement (Welcome)
+  user: { name: "", handle: "", avatar: null },
   ui: {
     sidebarCollapsed: false,
     theme: "dark",
@@ -302,11 +303,13 @@ interface Session {
   spaceDialog: SpaceDialogState | null;
   /** Agenda : calendriers et événements lus. */
   agenda: AgendaData | null;
+  /** Premier lancement : prénom et pseudo à demander. */
+  welcome: boolean;
 }
 
 export type State = Data & Session;
 
-let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, tunnels: [], phpErrors: [], presentation: null, devMails: null, quitCheck: null, launchCheck: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null };
+let state: State = { ...defaults, view: { module: "home" }, toast: null, notificationPanel: false, statsPanel: false, online: true, unlocked: false, workingOn: null, tunnels: [], phpErrors: [], presentation: null, devMails: null, quitCheck: null, launchCheck: null, installedApps: null, webStates: {}, liveUnread: {}, searchOpen: false, servicesConfig: null, serviceStatus: [], serviceLogs: {}, projects: [], nodePrompt: null, dbConnections: [], notesTree: null, notesOpen: null, terminals: [], activeTerminal: null, dbStatus: {}, githubNotifs: null, spaceDialog: null, agenda: null, welcome: false };
 let disk: Store | null = null;
 const listeners = new Set<() => void>();
 
@@ -347,7 +350,8 @@ export async function initStore() {
     (loaded as Record<string, unknown>)[key] =
       d && typeof d === "object" && !Array.isArray(d) && v && typeof v === "object" ? { ...d, ...v } : v;
   }
-  state = { ...state, ...loaded };
+  // Jamais de compte enregistré : premier lancement
+  state = { ...state, ...loaded, welcome: loaded.user === undefined };
   if (state.lastView) state.view = state.lastView;
   listeners.forEach((l) => l());
   seed();

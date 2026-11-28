@@ -20,6 +20,7 @@ import SpaceDialog from "./modules/webspaces/SpaceDialog";
 import DropDialog from "./components/DropDialog";
 import QuitDialog from "./components/QuitDialog";
 import LockScreen from "./components/LockScreen";
+import Welcome from "./components/Welcome";
 import { isLocked } from "./lib/features";
 
 export default function App() {
@@ -72,6 +73,7 @@ export default function App() {
       <SpaceDialog />
       <DropDialog />
       <QuitDialog />
+      <Welcome />
 
       {s.toast && (
         <div key={s.toast} className="anim-toast fixed z-50 bottom-6 left-1/2 -translate-x-1/2 px-4 py-2.5 bg-surface-2 border border-border rounded-[8px] text-text">
