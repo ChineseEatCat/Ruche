@@ -559,6 +559,8 @@ export interface PageReport {
   linkedFrom: string[];
 }
 export const projectSiteCheck = (id: string) => invoke<PageReport[]>("project_site_check", { id });
+/** Imprime le dossier écrit (`html` complet) dans `docs/dossier.pdf` ; renvoie ce chemin relatif. */
+export const projectDossierPdf = (id: string, html: string) => invoke<string>("project_dossier_pdf", { id, html });
 
 /** Boîte mail de dev : serveur SMTP local (localhost:1025). */
 export interface MailSummary {

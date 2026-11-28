@@ -143,6 +143,7 @@ pub fn run() {
             presentation::project_present,
             presentation::project_screenshots,
             presentation::project_site_check,
+            presentation::project_dossier_pdf,
             devmail::devmail_status,
             devmail::devmail_start,
             devmail::devmail_stop,

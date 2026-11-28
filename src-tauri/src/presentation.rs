@@ -221,6 +221,65 @@ impl Cdp {
         base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str().unwrap_or_default()).map_err(|e| e.to_string())
     }
 }
+// ---------- Dossier écrit en PDF ----------
+
+/// Section « Captures d'écran » : images de `docs/captures` (adresses file://, page chargée en local).
+fn captures_section(dir: &std::path::Path) -> String {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir.join(r"docs\captures"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|f| f.extension().is_some_and(|x| x.eq_ignore_ascii_case("png")))
+        .collect();
+    files.sort();
+    let figures: String = files
+        .iter()
+        .filter_map(|f| {
+            let url = tauri::Url::from_file_path(f).ok()?;
+            let name = f.file_stem()?.to_string_lossy().replace('&', "&amp;").replace('<', "&lt;");
+            let class = if name.ends_with("-mobile") { " class=\"phone\"" } else { "" };
+            Some(format!("<figure{class}><img src=\"{url}\"><figcaption>{name}</figcaption></figure>"))
+        })
+        .collect();
+    if figures.is_empty() {
+        return String::new();
+    }
+    format!("<section class=\"captures\"><h2>Captures d'écran</h2>{figures}</section>")
+}
+
+/// Imprime en PDF le dossier préparé par l'interface (`html` : document complet, `<!--captures-->` remplacé par
+/// les images de `docs/captures`) dans `docs/dossier.pdf` du projet ; chemin relatif du fichier.
+#[tauri::command(async)]
+pub fn project_dossier_pdf(app: AppHandle, id: String, html: String) -> Result<String, String> {
+    use base64::Engine;
+    use serde_json::json;
+    let p = find(&app, &id)?;
+    let dir = PathBuf::from(&p.path);
+    let base = tauri::Url::from_directory_path(&dir).map_err(|_| "dossier du projet invalide")?;
+    let html = html
+        .replacen("<!--captures-->", &captures_section(&dir), 1)
+        .replacen("<head>", &format!("<head><base href=\"{base}\">"), 1);
+    let data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let page = data.join("dossier.html");
+    std::fs::write(&page, html).map_err(|e| e.to_string())?;
+    let url = tauri::Url::from_file_path(&page).map_err(|_| "chemin invalide")?;
+    let mut cdp = Cdp::launch(&edge()?, &data.join("captures"))?;
+    // A4 à 96 ppp
+    cdp.open(url.as_str(), 794, 1123, false)?;
+    let footer = "<div style=\"font:9px Segoe UI,sans-serif;width:100%;text-align:center;color:#888\"><span class=\"pageNumber\"></span> / <span class=\"totalPages\"></span></div>";
+    let pdf = cdp.call(
+        "Page.printToPDF",
+        json!({ "printBackground": true, "preferCSSPageSize": true, "displayHeaderFooter": true, "headerTemplate": "<span></span>", "footerTemplate": footer }),
+    )?;
+    let _ = std::fs::remove_file(&page);
+    let bytes = base64::engine::general_purpose::STANDARD.decode(pdf["data"].as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
+    let file = dir.join(r"docs\dossier.pdf");
+    std::fs::create_dir_all(dir.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::write(&file, bytes).map_err(|_| "écriture de docs\\dossier.pdf impossible (fichier ouvert ailleurs ?)".to_string())?;
+    Ok(r"docs\dossier.pdf".into())
+}
+
 // ---------- Vérification du site du projet ----------
 
 /// Problèmes d'une page du site local.
