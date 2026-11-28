@@ -31,6 +31,21 @@ body {
   @apply bg-bg text-text font-sans text-[14px] antialiased overflow-hidden select-none;
 }
 
+/* Curseur main sur tout ce qui se clique (le preflight de Tailwind remet `default` sur les boutons) */
+@layer base {
+  button:not(:disabled),
+  [role="button"],
+  select,
+  summary,
+  label:has(> input[type="checkbox"], > input[type="radio"]),
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="color"],
+  input[type="file"] {
+    cursor: pointer;
+  }
+}
+
 /* Aperçu Markdown des notes */
 .md {
   @apply text-[14.5px] leading-[1.7] select-text;

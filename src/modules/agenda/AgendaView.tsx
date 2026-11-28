@@ -201,11 +201,11 @@ function EventForm({ initial, slot, close }: { initial: AgendaEvent; slot?: Slot
   );
 }
 
-function Chip({ x, compact, open }: { x: Slot; compact?: boolean; open: (x: Slot) => void }) {
+function Chip({ x, compact, open, sel }: { x: Slot; compact?: boolean; open: (x: Slot) => void; sel?: string }) {
   return (
     <div
       onClick={(ev) => (ev.stopPropagation(), open(x))}
-      className="rounded-[5px] px-1.5 py-0.5 text-[12px] leading-tight truncate border-l-[3px] bg-surface-2 cursor-default"
+      className={`rounded-[5px] px-1.5 py-0.5 text-[12px] leading-tight truncate border-l-[3px] cursor-pointer hover:brightness-125 ${x.key === sel ? "bg-accent-soft ring-1 ring-accent font-semibold" : "bg-surface-2"}`}
       style={{ borderColor: x.cal.color }}
       title={`${x.allDay ? "Journée" : `${hm(x.start)}–${hm(x.end)}`} · ${x.title}${x.location ? ` · ${x.location}` : ""}`}
     >
@@ -215,15 +215,16 @@ function Chip({ x, compact, open }: { x: Slot; compact?: boolean; open: (x: Slot
   );
 }
 
-/** `open` : modifier un événement ; `create` : nouvel événement à cette date. */
+/** `open` : modifier un événement ; `create` : nouvel événement à cette date ; `sel` : clé de l'occurrence ouverte. */
 interface GridProps {
   cursor: Date;
+  sel?: string;
   list: Slot[];
   open: (x: Slot) => void;
   create: (start: Date) => void;
 }
 
-function Month({ cursor, list, open, create }: GridProps) {
+function Month({ cursor, list, open, create, sel }: GridProps) {
   const s = useApp((s) => s);
   const first = startOfWeek(new Date(cursor.getFullYear(), cursor.getMonth(), 1));
   const days = Array.from({ length: 42 }, (_, i) => addDays(first, i));
@@ -242,14 +243,14 @@ function Month({ cursor, list, open, create }: GridProps) {
           <div
             key={d.toISOString()}
             onClick={() => create(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 9))}
-            className={`min-h-[96px] p-1.5 flex flex-col gap-1 border-b border-r border-border hover:bg-hover ${out ? "opacity-45" : ""}`}
+            className={`min-h-[96px] p-1.5 flex flex-col gap-1 border-b border-r border-border hover:bg-hover cursor-pointer ${out ? "opacity-45" : ""}`}
           >
             <div className="flex items-center gap-1.5">
               <span className={`text-[12.5px] font-semibold w-6 h-6 grid place-items-center rounded-full ${sameDay(d, new Date()) ? "bg-accent text-white" : "text-text-2"}`}>{d.getDate()}</span>
               {kind && kind !== "autre" && <span className={`px-1.5 rounded-[4px] text-[10.5px] font-semibold ${KIND_STYLE[kind]}`}>{KINDS[kind]}</span>}
             </div>
             {day.slice(0, 3).map((x) => (
-              <Chip key={x.key} x={x} compact open={open} />
+              <Chip key={x.key} x={x} compact open={open} sel={sel} />
             ))}
             {day.length > 3 && <span className="text-[11.5px] text-text-3 px-1">+{day.length - 3}</span>}
           </div>
@@ -259,7 +260,7 @@ function Month({ cursor, list, open, create }: GridProps) {
   );
 }
 
-function Week({ cursor, list, open, create }: GridProps) {
+function Week({ cursor, list, open, create, sel }: GridProps) {
   const s = useApp((s) => s);
   const monday = startOfWeek(cursor);
   const days = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
@@ -279,7 +280,7 @@ function Week({ cursor, list, open, create }: GridProps) {
               </div>
               {kind && kind !== "autre" && <span className={`self-start px-1.5 rounded-[4px] text-[10.5px] font-semibold ${KIND_STYLE[kind]}`}>{KINDS[kind]}</span>}
               {day.filter((x) => x.allDay).map((x) => (
-                <Chip key={x.key} x={x} open={open} />
+                <Chip key={x.key} x={x} open={open} sel={sel} />
               ))}
             </div>
           );
@@ -296,7 +297,7 @@ function Week({ cursor, list, open, create }: GridProps) {
         {days.map((d, i) => (
           <div
             key={i}
-            className="relative border-l border-border"
+            className="relative border-l border-border cursor-pointer"
             // Clic sur un créneau vide : nouvel événement à cette heure (à la demi-heure près)
             onClick={(ev) => {
               const y = ev.clientY - ev.currentTarget.getBoundingClientRect().top;
@@ -313,8 +314,8 @@ function Week({ cursor, list, open, create }: GridProps) {
                 <div
                   key={x.key}
                   onClick={(ev) => (ev.stopPropagation(), open(x))}
-                  className="absolute left-0.5 right-0.5 rounded-[6px] px-1.5 py-1 overflow-hidden text-[12px] leading-tight border-l-[3px] hover:brightness-125"
-                  style={{ top: top(x.start), height: Math.max(20, top(x.end) - top(x.start) - 2), borderColor: x.cal.color, background: `${x.cal.color}26` }}
+                  className={`absolute left-0.5 right-0.5 rounded-[6px] px-1.5 py-1 overflow-hidden text-[12px] leading-tight border-l-[3px] cursor-pointer hover:brightness-125 ${x.key === sel ? "ring-2 ring-accent z-10 shadow-lg" : ""}`}
+                  style={{ top: top(x.start), height: Math.max(20, top(x.end) - top(x.start) - 2), borderColor: x.cal.color, background: `${x.cal.color}${x.key === sel ? "66" : "26"}` }}
                   title={`${hm(x.start)}–${hm(x.end)} · ${x.title}${x.location ? ` · ${x.location}` : ""}`}
                 >
                   <div className="font-semibold truncate">{x.title}</div>
@@ -357,7 +358,9 @@ export default function AgendaView({ sub }: { module: ModuleDef; sub?: string })
     setViewing(e ? null : x);
     setEditing(e);
   };
-  const create = (start: Date) => (setViewing(null), setEditing(blankEvent(start)));
+  // Occurrence dont la fiche est ouverte : mise en évidence dans la grille
+  const sel = editing || viewing ? slot?.key : undefined;
+  const create = (start: Date) => (setSlot(null), setViewing(null), setEditing(blankEvent(start)));
   const move = (n: number) => setCursor((c) => (mode === "week" ? addDays(c, 7 * n) : new Date(c.getFullYear(), c.getMonth() + n, 1)));
   const label =
     mode === "week"
@@ -442,7 +445,7 @@ export default function AgendaView({ sub }: { module: ModuleDef; sub?: string })
         </label>
       </div>
 
-      {mode === "week" ? <Week cursor={cursor} list={list} open={open} create={create} /> : <Month cursor={cursor} list={list} open={open} create={create} />}
+      {mode === "week" ? <Week cursor={cursor} list={list} open={open} create={create} sel={sel} /> : <Month cursor={cursor} list={list} open={open} create={create} sel={sel} />}
       {!calendars.length && (
         <p className="text-[13px] text-text-3">
           Clique sur un créneau pour ajouter un événement. Ton emploi du temps peut aussi s'afficher ici : bouton « Calendrier », avec l'adresse ICS d'un
