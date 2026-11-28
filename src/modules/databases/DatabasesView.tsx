@@ -281,7 +281,8 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   // Copie en local : connexions locales du même moteur, modifiables
-  const targets = useApp((s) => s.dbConnections.filter((t) => t.id !== c.id && t.driver === c.driver && isWritable(t)));
+  // Filtre hors du sélecteur : un nouveau tableau à chaque lecture ferait boucler useSyncExternalStore
+  const targets = useApp((s) => s.dbConnections).filter((t) => t.id !== c.id && t.driver === c.driver && isWritable(t));
   const [copying, setCopying] = useState<{ target: string; busy: boolean } | null>(null);
 
   useEffect(() => {
