@@ -47,7 +47,8 @@ export default function ModuleCards({ module, category }: { module: ModuleDef; c
   const editable = spaces || !!account;
   const edit = (id: string) => openSpaceDialog(account ? { kind: "account", module: account, edit: id } : { kind: "space", edit: id });
   const remove = (id: string) => (account ? removeAccount(account, id) : removeSpace(id));
-  const smallBtn = "w-[30px] h-[30px] flex-none rounded-[6px] grid place-items-center text-text-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-text";
+  // Masqués (pas seulement transparents) hors survol : le nom garde toute la largeur de la carte
+  const smallBtn = "w-[30px] h-[30px] flex-none rounded-[6px] place-items-center text-text-3 hidden group-hover:grid hover:bg-hover hover:text-text";
   const btn = "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2";
 
   return (
@@ -120,7 +121,7 @@ export default function ModuleCards({ module, category }: { module: ModuleDef; c
                     </button>
                     <button
                       title={confirm === x.id ? `Cliquer encore pour supprimer${spaces ? " (avec ses sous-sites)" : ""}` : "Supprimer"}
-                      className={`${smallBtn} ${confirm === x.id ? "opacity-100 text-red hover:text-red" : ""}`}
+                      className={confirm === x.id ? smallBtn.replace("hidden group-hover:grid", "grid").replace("text-text-3", "text-red") : smallBtn}
                       onClick={(e) => {
                         e.stopPropagation();
                         if (confirm === x.id) remove(x.id);
@@ -138,7 +139,7 @@ export default function ModuleCards({ module, category }: { module: ModuleDef; c
                       e.stopPropagation();
                       openUrl(x.url!).catch(() => toast("Impossible d'ouvrir le navigateur"));
                     }}
-                    className="w-[30px] h-[30px] flex-none rounded-[6px] grid place-items-center text-text-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-text"
+                    className={smallBtn}
                   >
                     <ExternalLink size={15} />
                   </button>
