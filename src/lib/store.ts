@@ -141,6 +141,8 @@ export interface Data {
   lock: { enabled: boolean; sections: string[]; minutes: number };
   /** Avant de fermer : rappeler les projets avec du travail non commité ou non poussé. */
   closeCheck: boolean;
+  /** Toutes les heures : travail pas encore poussé des projets copié sur OneDrive. */
+  workBackup: boolean;
   /** Offres étudiantes (par nom de logiciel du catalogue) : statut et date d'expiration `2027-09-01`. */
   offers: Record<string, Offer>;
   /** Boîte mail de dev : serveur SMTP local démarré avec Ruche. */
@@ -239,6 +241,7 @@ export const defaults: Data = {
   seeds: [],
   lock: { enabled: false, sections: ["mail", "databases", "env"], minutes: 10 },
   closeCheck: true,
+  workBackup: true,
   devMail: false,
   offers: {},
   apiRequests: [],
