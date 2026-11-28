@@ -122,6 +122,77 @@ pub fn config_backup_info() -> Option<BackupInfo> {
     Some(BackupInfo { path: f.to_string_lossy().to_string(), modified })
 }
 
+// ---------- Synchronisation entre PC (`<OneDrive>\Ruche\sync\<PC>.json`) ----------
+//
+// Chaque PC écrit son état dans son propre fichier (jamais celui d'un autre : pas de conflit OneDrive) et garde
+// la dernière fusion (`sync-base.json`, dans son dossier de données). La fusion à trois est faite par l'interface.
+
+/// Nom de ce PC, utilisable comme nom de fichier.
+fn machine() -> String {
+    let name: String = std::env::var("COMPUTERNAME").unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    if name.is_empty() { "PC".into() } else { name }
+}
+
+fn sync_dir() -> Result<PathBuf, String> {
+    let root = crate::drive::roots().into_iter().next().ok_or("OneDrive n'est pas synchronisé sur ce PC")?;
+    Ok(PathBuf::from(root.path).join(r"Ruche\sync"))
+}
+
+#[derive(Serialize)]
+pub struct SyncFile {
+    machine: String,
+    /// Secondes Unix.
+    modified: u64,
+    content: String,
+}
+
+#[derive(Serialize)]
+pub struct SyncState {
+    machine: String,
+    /// Dernière fusion faite sur ce PC.
+    base: Option<String>,
+    /// États des autres PC.
+    others: Vec<SyncFile>,
+}
+
+/// None : OneDrive absent de ce PC.
+#[tauri::command(async)]
+pub fn sync_state(app: AppHandle) -> Result<Option<SyncState>, String> {
+    let Ok(dir) = sync_dir() else { return Ok(None) };
+    let me = machine();
+    let others = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().strip_suffix(".json")?.to_string();
+            let m = e.metadata().ok()?;
+            if name.eq_ignore_ascii_case(&me) || !m.is_file() || m.len() as usize > MAX {
+                return None;
+            }
+            let modified = m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs();
+            Some(SyncFile { machine: name, modified, content: fs::read_to_string(e.path()).ok()? })
+        })
+        .collect();
+    let base = fs::read_to_string(data_dir(&app)?.join("sync-base.json")).ok();
+    Ok(Some(SyncState { machine: me, base, others }))
+}
+
+/// Écrit l'état de ce PC pour les autres ; `base` : c'est aussi la nouvelle base de fusion.
+#[tauri::command(async)]
+pub fn sync_push(app: AppHandle, content: String, base: bool) -> Result<(), String> {
+    if content.len() > MAX || serde_json::from_str::<Value>(&content).is_err() {
+        return Err("état invalide".into());
+    }
+    let dir = sync_dir()?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    fs::write(dir.join(format!("{}.json", machine())), &content).map_err(|e| e.to_string())?;
+    if base {
+        fs::write(data_dir(&app)?.join("sync-base.json"), &content).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

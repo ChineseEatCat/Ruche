@@ -9,6 +9,7 @@ import { modules, orderedSections } from "../registry";
 import { configure } from "../services/services";
 import { AddServiceCard, NodeCard, ServiceCard } from "../services/ServiceCards";
 import { configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, updateCheck, updateInstall, type SystemSettings } from "../../lib/tauri";
+import { syncPull } from "../../lib/sync";
 import { defaults, flushStore, type Data } from "../../lib/store";
 import { ago } from "../projects/projects";
 import { LockSection, TrashSection } from "./PrivacySections";
@@ -185,6 +186,7 @@ function DataSection() {
         </button>
         {restoreBtn("file", "Importer")}
       </Row>
+      {info && <SyncRow />}
       {info !== undefined && (
         <Row
           label="Sauvegarde sur OneDrive"
@@ -207,6 +209,35 @@ function DataSection() {
         </Row>
       )}
     </Section>
+  );
+}
+
+/** Synchronisation avec les autres PC (src/lib/sync.ts). */
+function SyncRow() {
+  const on = useApp((s) => s.sync);
+  const [busy, setBusy] = useState(false);
+  const now = () => {
+    setBusy(true);
+    syncPull()
+      .then(async (changed) => {
+        if (!changed) return toast("Déjà à jour avec tes autres PC");
+        await flushStore();
+        window.location.reload(); // chaque module relit sa configuration
+      }, (e) => toast(`Synchronisation impossible : ${e}`))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Row
+      label="Synchroniser avec mes autres PC"
+      hint="Par OneDrive : profils, comptes, espaces, projets, connexions, agenda… fusionnés au démarrage. Ni mots de passe, ni apparence, ni chemins des services. Les projets doivent être au même endroit sur chaque PC."
+    >
+      {on && (
+        <button className={btn} disabled={busy} onClick={now}>
+          {busy ? "Synchronisation…" : "Maintenant"}
+        </button>
+      )}
+      <Switch on={on} label="Synchroniser avec mes autres PC" onToggle={() => (on ? setState({ sync: false }) : (setState({ sync: true }), now()))} />
+    </Row>
   );
 }
 

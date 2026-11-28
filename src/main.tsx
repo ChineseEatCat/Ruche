@@ -7,7 +7,8 @@ import "@fontsource/inter/700.css";
 import "./styles/index.css";
 import App from "./App";
 import ErrorBoundary, { reportError } from "./components/ErrorBoundary";
-import { initStore } from "./lib/store";
+import { getState, initStore } from "./lib/store";
+import { syncPull, watchSync } from "./lib/sync";
 import { notify } from "./modules/notifications/bus";
 import { loadApps, syncTrayFavorites } from "./modules/apps/apps";
 import { loadServices } from "./modules/services/services";
@@ -32,7 +33,10 @@ addEventListener("unhandledrejection", (e) => reportError(`Promesse rejetée : $
 // Charge store.json avant le premier rendu (évite un flash du profil par défaut)
 initStore()
   .catch((e) => console.error("store.json illisible, valeurs par défaut utilisées", e))
+  // Synchronisation entre PC : fusion avant que les modules lisent leur configuration
+  .then(() => getState().sync && syncPull().catch((e) => reportError(`Synchronisation : ${e}`)))
   .finally(() => {
+    watchSync();
     loadApps(); // apps.json (premier lancement : scan du menu Démarrer), sans bloquer l'affichage
     syncTrayFavorites();
     loadServices();

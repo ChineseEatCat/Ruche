@@ -592,6 +592,9 @@ export const deployPlan = (id: string, all: boolean) => invoke<{ changed: string
 export const deployRun = (id: string, all: boolean) => invoke<number>("deploy_run", { id, all });
 export const deployPickKey = () => invoke<string | null>("deploy_pick_key");
 
+export const syncState = () =>
+  invoke<{ machine: string; base: string | null; others: { machine: string; modified: number; content: string }[] } | null>("sync_state");
+export const syncPush = (content: string, base: boolean) => invoke<void>("sync_push", { content, base });
 export const logUiError = (text: string) => invoke<void>("ui_error_log", { text });
 export const systemSet = (s: SystemSettings) =>
   invoke<SystemSettings>("system_set", { autostart: s.autostart, closeToTray: s.closeToTray, shortcut: s.shortcut });

@@ -86,6 +86,8 @@ pub fn run() {
             terminal::term_close,
             system::system_get,
             system::ui_error_log,
+            backup::sync_state,
+            backup::sync_push,
             deploy::deploy_get,
             deploy::deploy_set,
             deploy::deploy_plan,
