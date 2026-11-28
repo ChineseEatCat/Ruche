@@ -338,7 +338,9 @@ export function setState(patch: Partial<State> | ((s: State) => Partial<State>))
 }
 
 export function useApp<T>(selector: (s: State) => T): T {
-  return useSyncExternalStore(subscribe, () => selector(state));
+  const snap = () => selector(state);
+  // 3e argument : rendu hors navigateur (test de fumée)
+  return useSyncExternalStore(subscribe, snap, snap);
 }
 
 /** Charge store.json et fusionne avec les valeurs par défaut. */
