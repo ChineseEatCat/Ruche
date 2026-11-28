@@ -21,6 +21,7 @@ import DropDialog from "./components/DropDialog";
 import QuitDialog from "./components/QuitDialog";
 import LockScreen from "./components/LockScreen";
 import Welcome from "./components/Welcome";
+import WhatsNew from "./components/WhatsNew";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { isLocked } from "./lib/features";
 
@@ -83,6 +84,7 @@ export default function App() {
       <DropDialog />
       <QuitDialog />
       <Welcome />
+      <WhatsNew />
 
       {s.toast && (
         <div key={s.toast} className="anim-toast fixed z-50 bottom-6 left-1/2 -translate-x-1/2 px-4 py-2.5 bg-surface-2 border border-border rounded-[8px] text-text">

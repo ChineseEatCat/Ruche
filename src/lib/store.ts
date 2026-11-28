@@ -143,6 +143,8 @@ export interface Data {
   closeCheck: boolean;
   /** Synchronisation avec les autres PC par OneDrive (src/lib/sync.ts). */
   sync: boolean;
+  /** Version de Ruche dont les nouveautés ont été montrées (fenêtre après une mise à jour). */
+  seenVersion: string;
   /** Offres étudiantes (par nom de logiciel du catalogue) : statut et date d'expiration `2027-09-01`. */
   offers: Record<string, Offer>;
   /** Boîte mail de dev : serveur SMTP local démarré avec Ruche. */
@@ -242,6 +244,7 @@ export const defaults: Data = {
   lock: { enabled: false, sections: ["mail", "databases", "env"], minutes: 10 },
   closeCheck: true,
   sync: false,
+  seenVersion: "",
   devMail: false,
   offers: {},
   apiRequests: [],

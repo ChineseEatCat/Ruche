@@ -8,7 +8,7 @@ import { AppLogo, Avatar } from "../../components/Identity";
 import { modules, orderedSections } from "../registry";
 import { configure } from "../services/services";
 import { AddServiceCard, NodeCard, ServiceCard } from "../services/ServiceCards";
-import { configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, updateCheck, updateInstall, type SystemSettings } from "../../lib/tauri";
+import { configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, uiErrorClear, uiErrorRead, updateCheck, updateInstall, type SystemSettings } from "../../lib/tauri";
 import { syncPull } from "../../lib/sync";
 import { defaults, flushStore, type Data } from "../../lib/store";
 import { ago } from "../projects/projects";
@@ -60,6 +60,7 @@ function SystemSection() {
         </select>
       </Row>
       <UpdateRow />
+      <ErrorLogRow />
       <Row label="Raccourci global" hint="Ouvre Ruche et la recherche, même quand Ruche est en arrière-plan.">
         <select className={select} value={sys.shortcut} onChange={(e) => change({ shortcut: e.target.value })}>
           {SHORTCUTS.map(([v, label]) => (
@@ -110,6 +111,39 @@ function UpdateRow() {
         </button>
       )}
     </Row>
+  );
+}
+
+/** Journal des erreurs de l'interface (logs/interface.log), lisible sans chercher le fichier. */
+function ErrorLogRow() {
+  const [log, setLog] = useState<string | null>(null);
+  const show = () => uiErrorRead().then(setLog, (e) => toast(String(e)));
+  const small = "h-[30px] px-3 rounded-[7px] text-[13px] font-semibold border border-border bg-surface hover:bg-surface-2";
+  return (
+    <>
+      <Row label="Journal des erreurs" hint="Erreurs de l'interface notées par Ruche (pages qui plantent). Utile pour signaler un problème.">
+        <button className={btn} onClick={() => (log === null ? show() : setLog(null))}>
+          {log === null ? "Afficher" : "Masquer"}
+        </button>
+      </Row>
+      {log !== null && (
+        <div className="flex flex-col gap-2 pb-3">
+          <pre className="max-h-[320px] overflow-auto p-3 rounded-[8px] border border-border bg-bg text-[12px] text-text-2 whitespace-pre-wrap break-all">
+            {log.trim() || "Aucune erreur notée."}
+          </pre>
+          {log.trim() && (
+            <div className="flex gap-2 justify-end">
+              <button className={small} onClick={() => navigator.clipboard.writeText(log).then(() => toast("Journal copié"))}>
+                Copier
+              </button>
+              <button className={small} onClick={() => uiErrorClear().then(() => setLog(""), (e) => toast(String(e)))}>
+                Vider
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 

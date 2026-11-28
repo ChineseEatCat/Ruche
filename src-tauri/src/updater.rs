@@ -73,6 +73,17 @@ pub fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     Ok(latest(&app)?.map(|r| UpdateInfo { version: r.version, notes: r.notes }))
 }
 
+/// Notes de la release de la version installée (fenêtre « Nouveautés » après une mise à jour).
+/// None sans connexion GitHub ou sans release pour cette version.
+#[tauri::command(async)]
+pub fn release_notes(app: AppHandle) -> Option<String> {
+    if !github::connected() {
+        return None;
+    }
+    let v = github::api(&app, "GET", &format!("/repos/{REPO}/releases/tags/v{}", app.package_info().version)).ok()?;
+    v["body"].as_str().filter(|b| !b.trim().is_empty()).map(String::from)
+}
+
 /// Télécharge l'installeur, vérifie sa signature, le lance en mode passif puis ferme Ruche (relancée après).
 #[tauri::command(async)]
 pub fn update_install(app: AppHandle) -> Result<(), String> {

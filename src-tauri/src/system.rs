@@ -300,6 +300,25 @@ pub fn app_quit(app: AppHandle) {
     app.exit(0);
 }
 
+/// Fin du journal des erreurs de l'interface (200 000 caractères au plus), vide s'il n'existe pas.
+#[tauri::command]
+pub fn ui_error_read(app: AppHandle) -> Result<String, String> {
+    let log = app.path().app_data_dir().map_err(|e| e.to_string())?.join("logs").join("interface.log");
+    let text = fs::read_to_string(log).unwrap_or_default();
+    let skip = text.chars().count().saturating_sub(200_000);
+    Ok(text.chars().skip(skip).collect())
+}
+
+/// Vide le journal des erreurs de l'interface (et l'ancien).
+#[tauri::command]
+pub fn ui_error_clear(app: AppHandle) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("logs");
+    for name in ["interface.log", "interface.old.log"] {
+        let _ = fs::remove_file(dir.join(name));
+    }
+    Ok(())
+}
+
 /// Erreur de l'interface (page qui plante, promesse rejetée sans traitement) : ajoutée à `logs/interface.log`.
 /// Au-delà de 1 Mo, l'ancien journal devient `interface.old.log`.
 #[tauri::command]

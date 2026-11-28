@@ -572,6 +572,9 @@ export const wingetInstall = (id: string, upgrade: boolean) => invoke<void>("win
 export const qrCode = (text: string) => invoke<{ size: number; dark: boolean[] }>("qr_code", { text });
 
 export const updateCheck = () => invoke<{ version: string; notes: string | null } | null>("update_check");
+export const releaseNotes = () => invoke<string | null>("release_notes");
+export const uiErrorRead = () => invoke<string>("ui_error_read");
+export const uiErrorClear = () => invoke<void>("ui_error_clear");
 export const updateInstall = () => invoke<void>("update_install");
 export const systemGet = () => invoke<SystemSettings>("system_get");
 // ---------- Déploiement ----------
