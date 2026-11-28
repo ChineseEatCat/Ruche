@@ -880,6 +880,29 @@ pub fn port_owner(port: u16) -> Option<ProcessInfo> {
     Some(ProcessInfo { pid, name: win::process_name(pid) })
 }
 
+/// Processus suivis : pid → id (service, `project:<id>`…).
+fn running_by_pid(app: &AppHandle) -> HashMap<u32, String> {
+    app.state::<Services>().running.lock().unwrap().iter().map(|(id, r)| (r.pid, id.clone())).collect()
+}
+
+/// pid → pid du parent, pour tous les processus.
+fn parents() -> HashMap<u32, u32> {
+    win::processes().into_iter().map(|(pid, parent, _)| (pid, parent)).collect()
+}
+
+/// Processus suivi dont `pid` est lui-même ou un descendant : `node` qui écoute pour `cmd /C npm run dev`.
+// ponytail: pid parent réutilisable par Windows après la mort du parent ; heure de création à comparer si un faux « Ruche » apparaît
+fn tracked_owner(pid: u32, running: &HashMap<u32, String>, parents: &HashMap<u32, u32>) -> Option<String> {
+    let mut p = pid;
+    for _ in 0..16 {
+        if let Some(id) = running.get(&p) {
+            return Some(id.clone());
+        }
+        p = *parents.get(&p).filter(|&&x| x != 0 && x != p)?;
+    }
+    None
+}
+
 /// Arrête le processus qui occupe un port (et son arbre : parent httpd, fils…).
 /// Le pid doit être celui que l'interface a affiché : s'il a changé entre-temps, on refuse.
 #[tauri::command(async)]
@@ -890,7 +913,7 @@ pub fn kill_port_owner(app: AppHandle, port: u16, pid: u32) -> Result<(), String
     if pid <= 4 {
         return Err("Port tenu par Windows (http.sys / IIS) : arrête le service IIS ou « Service de publication World Wide Web » dans services.msc".into());
     }
-    if pid == std::process::id() || app.state::<Services>().running.lock().unwrap().values().any(|r| r.pid == pid) {
+    if pid == std::process::id() || tracked_owner(pid, &running_by_pid(&app), &parents()).is_some() {
         return Err("Ce processus est un service lancé par Ruche : arrête-le avec son bouton".into());
     }
     let result = win::kill_tree(pid);
@@ -912,8 +935,8 @@ pub struct PortEntry {
 /// Ports utilisés (§11.3) : qui écoute sur quel port, un élément par (port, processus).
 #[tauri::command(async)]
 pub fn ports_list(app: AppHandle) -> Vec<PortEntry> {
-    let running: HashMap<u32, String> =
-        app.state::<Services>().running.lock().unwrap().iter().map(|(id, r)| (r.pid, id.clone())).collect();
+    let running = running_by_pid(&app);
+    let parents = parents();
     let mut names: HashMap<u32, String> = HashMap::new();
     let mut out: Vec<PortEntry> = Vec::new();
     for (port, address, pid) in win::listeners() {
@@ -924,7 +947,7 @@ pub fn ports_list(app: AppHandle) -> Vec<PortEntry> {
             continue;
         }
         let name = names.entry(pid).or_insert_with(|| win::process_name(pid)).clone();
-        out.push(PortEntry { port, addresses: vec![address], pid, name, ruche: running.get(&pid).cloned() });
+        out.push(PortEntry { port, addresses: vec![address], pid, name, ruche: tracked_owner(pid, &running, &parents) });
     }
     out.sort_by_key(|e| (e.port, e.pid));
     out
@@ -1602,6 +1625,15 @@ mod tests {
         assert_eq!(find_hex(lounge, 64).as_deref(), Some("44961a929dff16b767b3adbcea55760a942a00239b2891dc55806be34029e1fc"));
         // Anciennes versions de Windows : octets séparés par des espaces
         assert_eq!(find_hex("SHA256 hash:\nab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67 89 ab cd ef 01 23 45 67 89", 64).map(|h| h.len()), Some(64));
+    }
+
+    #[test]
+    fn owner_through_children() {
+        let running = HashMap::from([(10, "project:a".to_string())]);
+        let parents = HashMap::from([(30, 20), (20, 10), (10, 1), (40, 1)]);
+        assert_eq!(tracked_owner(30, &running, &parents).as_deref(), Some("project:a"));
+        assert_eq!(tracked_owner(40, &running, &parents), None);
+        assert_eq!(tracked_owner(99, &running, &parents), None);
     }
 
     #[test]

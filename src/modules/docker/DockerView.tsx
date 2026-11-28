@@ -17,7 +17,15 @@ function Logs({ id }: { id: string }) {
   const [text, setText] = useState<string | null>(null);
   const box = useRef<HTMLPreElement>(null);
   useEffect(() => {
-    const load = () => dockerLogs(id).then(setText, (e) => setText(String(e)));
+    // Pas de nouvelle demande tant que la précédente attend : un moteur Docker figé bloquerait une tâche à chaque tour
+    let pending = false;
+    const load = () => {
+      if (pending) return;
+      pending = true;
+      dockerLogs(id)
+        .then(setText, (e) => setText(String(e)))
+        .finally(() => (pending = false));
+    };
     load();
     const t = setInterval(load, 2000);
     return () => clearInterval(t);
@@ -40,10 +48,17 @@ export default function DockerView(_: { module: ModuleDef; sub?: string }) {
   const [logs, setLogs] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const pending = useRef(false);
   const refresh = async () => {
-    const i = await dockerInfo().catch(() => null);
-    setInfo(i);
-    if (i?.running) dockerContainers().then(setList, (e) => toast(`Docker : ${e}`));
+    if (pending.current) return; // demande précédente encore en attente (moteur figé)
+    pending.current = true;
+    try {
+      const i = await dockerInfo().catch(() => null);
+      setInfo(i);
+      if (i?.running) await dockerContainers().then(setList, (e) => toast(`Docker : ${e}`));
+    } finally {
+      pending.current = false;
+    }
   };
   useEffect(() => {
     refresh();

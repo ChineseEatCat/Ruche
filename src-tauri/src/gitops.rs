@@ -55,9 +55,13 @@ pub struct Change {
 
 /// `git status --porcelain=v1 -z` : `XY chemin\0`, et pour un renommage `XY nouveau\0ancien\0`.
 fn parse_status(out: &str) -> Vec<Change> {
-    let mut parts = out.split('\0').filter(|p| p.len() > 3);
+    // Morceaux vides seulement : l'ancien chemin d'un renommage peut être court (`a.c`)
+    let mut parts = out.split('\0').filter(|p| !p.is_empty());
     let mut list = Vec::new();
     while let Some(p) = parts.next() {
+        if p.len() < 4 {
+            continue;
+        }
         let (x, y) = (p.as_bytes()[0] as char, p.as_bytes()[1] as char);
         let path = p[3..].to_string();
         let from = if x == 'R' || x == 'C' { parts.next().map(String::from) } else { None };
@@ -229,14 +233,14 @@ mod tests {
 
     #[test]
     fn status_lines() {
-        let out = " M src/a.ts\0A  b.rs\0R  new.md\0old.md\0?? c d.txt\0 D gone\0UU conflict\0";
+        let out = " M src/a.ts\0A  b.rs\0R  main.c\0a.c\0?? c d.txt\0 D gone\0UU conflict\0";
         let c = parse_status(out);
         let short: Vec<(&str, char, bool)> = c.iter().map(|c| (c.path.as_str(), c.status, c.staged)).collect();
         assert_eq!(
             short,
-            [("src/a.ts", 'M', false), ("b.rs", 'A', true), ("new.md", 'R', true), ("c d.txt", '?', false), ("gone", 'D', false), ("conflict", 'U', true)]
+            [("src/a.ts", 'M', false), ("b.rs", 'A', true), ("main.c", 'R', true), ("c d.txt", '?', false), ("gone", 'D', false), ("conflict", 'U', true)]
         );
-        assert_eq!(c[2].from.as_deref(), Some("old.md"));
+        assert_eq!(c[2].from.as_deref(), Some("a.c"));
     }
 
     /// Dépôt temporaire : commit d'un seul fichier choisi, l'autre reste modifié.

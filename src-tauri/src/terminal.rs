@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
@@ -19,7 +19,8 @@ use crate::services::win::Job;
 
 struct Session {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// À part du verrou commun : une écriture bloquée (entrée pleine) ne fige pas les autres terminaux.
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     /// Shell et tout ce qu'il lance (npm run dev…) : arrêtés ensemble, même si Ruche se ferme brutalement.
     job: Option<Job>,
@@ -95,7 +96,7 @@ pub fn term_open(app: AppHandle, shell: String, project: Option<String>, cols: u
 
     let state = app.state::<Terminals>();
     let id = state.next.fetch_add(1, Ordering::Relaxed) + 1;
-    state.sessions.lock().unwrap().insert(id, Session { master: pair.master, writer, killer, job });
+    state.sessions.lock().unwrap().insert(id, Session { master: pair.master, writer: Arc::new(Mutex::new(writer)), killer, job });
 
     // Lecture : texte UTF-8 (un caractère coupé entre deux lectures attend la suivante)
     let out = app.clone();
@@ -133,10 +134,9 @@ pub fn term_open(app: AppHandle, shell: String, project: Option<String>, cols: u
 
 #[tauri::command(async)]
 pub fn term_write(app: AppHandle, id: u32, data: String) -> Result<(), String> {
-    let state = app.state::<Terminals>();
-    let mut sessions = state.sessions.lock().unwrap();
-    let s = sessions.get_mut(&id).ok_or("terminal fermé")?;
-    s.writer.write_all(data.as_bytes()).and_then(|_| s.writer.flush()).map_err(|e| e.to_string())
+    let writer = app.state::<Terminals>().sessions.lock().unwrap().get(&id).map(|s| s.writer.clone()).ok_or("terminal fermé")?;
+    let mut w = writer.lock().unwrap();
+    w.write_all(data.as_bytes()).and_then(|_| w.flush()).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
