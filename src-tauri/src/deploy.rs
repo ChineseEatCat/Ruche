@@ -36,6 +36,9 @@ pub struct Target {
     /// Envoyer aussi `vendor/` (hébergement sans Composer).
     #[serde(default)]
     vendor: bool,
+    /// Adresse publique du site, surveillée toutes les 10 min (site tombé, certificat bientôt expiré).
+    #[serde(default)]
+    site_url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -80,6 +83,12 @@ fn check(t: &Target) -> Result<(), String> {
     }
     if !t.remote_dir.starts_with('/') || t.remote_dir.split('/').any(|c| c == "..") || t.remote_dir.chars().any(|c| c.is_control() || "\"\\".contains(c)) {
         return Err("dossier distant invalide (chemin absolu, sans « .. » ni guillemets)".into());
+    }
+    if let Some(url) = &t.site_url {
+        let ok = (url.starts_with("https://") || url.starts_with("http://")) && url.len() <= 300 && !url.chars().any(|c| c.is_whitespace() || c.is_control() || "\"'`".contains(c));
+        if !ok {
+            return Err("adresse du site invalide (http:// ou https://)".into());
+        }
     }
     if t.protocol == "sftp" && !t.key.as_deref().is_some_and(|k| Path::new(k).is_file()) {
         return Err("choisis la clé privée SSH".into());
@@ -284,12 +293,127 @@ fn finish(mut cmd: Command, _temp: Temp, manifest: &mut Manifest, mfile: &Path, 
     Ok(n)
 }
 
+// ---------- Surveillance du site en ligne ----------
+
+/// Dernière vérification de l'adresse publique d'un projet.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteStatus {
+    /// Code HTTP, 0 si le site ne répond pas.
+    code: u16,
+    error: Option<String>,
+    /// Jours avant l'expiration du certificat HTTPS.
+    cert_days: Option<i64>,
+    ms: u64,
+    /// Secondes Unix.
+    #[serde(default)]
+    checked: u64,
+}
+
+impl SiteStatus {
+    fn down(&self) -> bool {
+        self.code == 0 || self.code >= 500
+    }
+}
+
+/// État par projet : dernière vérification et jour (Unix / 86 400) du dernier rappel de certificat.
+static SITES: std::sync::LazyLock<std::sync::Mutex<HashMap<String, (SiteStatus, u64)>>> = std::sync::LazyLock::new(Default::default);
+
+/// Requête GET (.NET de Windows, 15 s au plus) : code HTTP et certificat. L'adresse passe par une variable
+/// d'environnement, jamais dans le script.
+const CHECK: &str = r#"$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
+try { [Net.ServicePointManager]::SecurityProtocol='Tls12, Tls13' } catch { [Net.ServicePointManager]::SecurityProtocol='Tls12' }
+$sw=[Diagnostics.Stopwatch]::StartNew(); $code=0; $err=$null; $days=$null
+$r=[Net.HttpWebRequest]::Create($env:RUCHE_SITE_URL); $r.Timeout=15000; $r.UserAgent='Ruche'
+try { $resp=$r.GetResponse(); $code=[int]$resp.StatusCode; $resp.Close() }
+catch [Net.WebException] { if ($_.Exception.Response) { $code=[int]$_.Exception.Response.StatusCode; $_.Exception.Response.Close() } else { $err=$_.Exception.Message } }
+catch { $err=$_.Exception.Message }
+try { $c=$r.ServicePoint.Certificate; if ($c) { $days=[int][Math]::Floor(([Security.Cryptography.X509Certificates.X509Certificate2]::new($c).NotAfter-(Get-Date)).TotalDays) } } catch {}
+[pscustomobject]@{code=$code;error=$err;certDays=$days;ms=$sw.ElapsedMilliseconds} | ConvertTo-Json -Compress"#;
+
+fn site_check(url: &str) -> SiteStatus {
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", CHECK]).env("RUCHE_SITE_URL", url).stdin(Stdio::null());
+    services::win::no_window(&mut cmd);
+    let mut status = cmd
+        .output()
+        .ok()
+        .and_then(|o| serde_json::from_slice::<SiteStatus>(&o.stdout).ok())
+        .unwrap_or(SiteStatus { code: 0, error: Some("vérification impossible".into()), cert_days: None, ms: 0, checked: 0 });
+    status.checked = std::time::SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    status
+}
+
+/// Vérifie le site du projet `id`, garde le résultat et notifie : site tombé, revenu, certificat expirant (≤ 15 j, une fois par jour).
+fn check_site(app: &AppHandle, id: &str, url: &str) -> SiteStatus {
+    let now = site_check(url);
+    let name = projects::find(app, id).map(|p| p.name).unwrap_or_else(|_| id.to_string());
+    let action = serde_json::json!({ "module": "projects", "sub": id });
+    let mut sites = SITES.lock().unwrap_or_else(|e| e.into_inner());
+    let (before, cert_day) = sites.get(id).cloned().map_or((None, 0), |(s, d)| (Some(s), d));
+    let was_down = before.as_ref().is_some_and(SiteStatus::down);
+    if now.down() && !was_down {
+        let why = now.error.clone().unwrap_or_else(|| format!("erreur HTTP {}", now.code));
+        services::notify(app, format!("{name} : site en ligne injoignable"), format!("{url} : {why}"), "error", action.clone());
+    } else if !now.down() && was_down {
+        services::notify(app, format!("{name} : site de retour"), url.to_string(), "info", action.clone());
+    }
+    let today = now.checked / 86_400;
+    let mut cert_day = cert_day;
+    if let Some(days) = now.cert_days.filter(|d| *d <= 15) {
+        if cert_day != today {
+            cert_day = today;
+            let body = if days < 0 { "Le certificat HTTPS a expiré.".to_string() } else { format!("Le certificat HTTPS expire dans {days} jour(s).") };
+            services::notify(app, format!("{name} : certificat HTTPS"), body, "warning", action);
+        }
+    }
+    sites.insert(id.to_string(), (now.clone(), cert_day));
+    now
+}
+
+/// Surveillance de fond : toutes les 10 min, chaque projet dont la cible de déploiement a une adresse publique.
+pub fn watch(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        for (id, t) in targets(&app).unwrap_or_default() {
+            if let Some(url) = t.site_url.filter(|u| !u.is_empty()) {
+                check_site(&app, &id, &url);
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(9 * 60));
+    });
+}
+
+/// Dernière vérification du site en ligne du projet ; `now` : vérifier tout de suite.
+#[tauri::command(async)]
+pub fn deploy_site_status(app: AppHandle, id: String, now: bool) -> Result<Option<SiteStatus>, String> {
+    let url = targets(&app)?.remove(&id).and_then(|t| t.site_url).filter(|u| !u.is_empty());
+    let Some(url) = url else { return Ok(None) };
+    if now {
+        return Ok(Some(check_site(&app, &id, &url)));
+    }
+    Ok(SITES.lock().unwrap_or_else(|e| e.into_inner()).get(&id).map(|(s, _)| s.clone()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn site_urls() {
+        let mut t = target("ftps");
+        t.site_url = Some("https://mon-site.fr/".into());
+        assert!(check(&t).is_ok());
+        for bad in ["ftp://x.fr", "https://x.fr/a b", "https://x.fr/\"'"] {
+            t.site_url = Some(bad.into());
+            assert!(check(&t).is_err(), "{bad}");
+        }
+    }
+
     fn target(protocol: &str) -> Target {
-        Target { protocol: protocol.into(), host: "ftp.example.com".into(), port: 21, user: "moi@site.fr".into(), remote_dir: "/www".into(), key: None, vendor: false }
+        Target { protocol: protocol.into(), host: "ftp.example.com".into(), port: 21, user: "moi@site.fr".into(), remote_dir: "/www".into(), key: None, vendor: false, site_url: None }
     }
 
     #[test]

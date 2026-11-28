@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { KeyRound, Send } from "lucide-react";
+import { Globe, KeyRound, RefreshCw, Send } from "lucide-react";
 import { toast } from "../../lib/store";
-import { deployGet, deployPickKey, deployPlan, deployRun, deploySet, type DeployTarget, type Project } from "../../lib/tauri";
+import { deployGet, deployPickKey, deployPlan, deployRun, deploySet, deploySiteStatus, type DeployTarget, type Project, type SiteStatus } from "../../lib/tauri";
 
 const btn =
   "h-[32px] inline-flex items-center gap-2 px-3 rounded-[7px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -9,7 +9,7 @@ const primary = `${btn} border-accent bg-accent text-white hover:bg-accent hover
 const input = "h-[32px] px-3 rounded-[7px] border border-border bg-bg text-text outline-none focus:border-border-strong min-w-0";
 const label = "text-[11px] font-semibold uppercase tracking-[.06em] text-text-3";
 
-const EMPTY: DeployTarget = { protocol: "sftp", host: "", port: 22, user: "", remoteDir: "/", key: null, vendor: false };
+const EMPTY: DeployTarget = { protocol: "sftp", host: "", port: 22, user: "", remoteDir: "/", key: null, vendor: false, siteUrl: null };
 
 /** Déploiement sur un hébergeur (SFTP avec clé, ou FTPS) : seuls les fichiers changés depuis le dernier envoi partent. */
 export default function DeployCard({ p }: { p: Project }) {
@@ -18,12 +18,21 @@ export default function DeployCard({ p }: { p: Project }) {
   const [password, setPassword] = useState("");
   const [plan, setPlan] = useState<{ changed: string[]; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [site, setSite] = useState<SiteStatus | null>(null);
+  const [checking, setChecking] = useState(false);
 
   const load = () =>
     deployGet(p.id).then((t) => {
       setSaved(t);
       if (t) deployPlan(p.id, false).then(setPlan, () => setPlan(null));
+      deploySiteStatus(p.id, false).then(setSite, () => setSite(null));
     }, (e) => toast(String(e)));
+  const checkSite = () => {
+    setChecking(true);
+    deploySiteStatus(p.id, true)
+      .then(setSite, (e) => toast(String(e)))
+      .finally(() => setChecking(false));
+  };
   useEffect(() => {
     setSaved(undefined);
     setForm(null);
@@ -34,7 +43,7 @@ export default function DeployCard({ p }: { p: Project }) {
   const set = (patch: Partial<DeployTarget>) => setForm((f) => f && { ...f, ...patch });
   const save = () =>
     form &&
-    deploySet(p.id, { ...form, port: +form.port || (form.protocol === "sftp" ? 22 : 21) }, password ? password : null).then(
+    deploySet(p.id, { ...form, siteUrl: form.siteUrl?.trim() || null, port: +form.port || (form.protocol === "sftp" ? 22 : 21) }, password ? password : null).then(
       () => (setForm(null), setPassword(""), load(), toast("Déploiement enregistré")),
       (e) => toast(String(e)),
     );
@@ -103,6 +112,13 @@ export default function DeployCard({ p }: { p: Project }) {
                   />
                 </>
               )}
+              <span className="text-text-2">Site en ligne</span>
+              <input
+                className={input}
+                placeholder="https://mon-site.fr (surveillé toutes les 10 min, facultatif)"
+                value={form.siteUrl ?? ""}
+                onChange={(e) => set({ siteUrl: e.target.value.trim() || null })}
+              />
               <span />
               <label className="flex items-center gap-2 text-text-2">
                 <input type="checkbox" checked={form.vendor} onChange={(e) => set({ vendor: e.target.checked })} />
@@ -120,6 +136,28 @@ export default function DeployCard({ p }: { p: Project }) {
             </div>
           </>
         ) : saved ? (
+          <>
+          {saved.siteUrl && (
+            <div className="flex items-center gap-2 text-[13.5px]">
+              <Globe size={14} className="text-text-3" />
+              <span className="truncate text-text-2">{saved.siteUrl}</span>
+              <span className={`flex-1 ${!site ? "text-text-3" : site.code === 0 || site.code >= 500 ? "text-red" : "text-green"}`}>
+                {!site
+                  ? "pas encore vérifié"
+                  : site.code === 0
+                    ? `injoignable${site.error ? ` : ${site.error}` : ""}`
+                    : `${site.code >= 500 ? "erreur" : "en ligne"} · HTTP ${site.code} · ${site.ms} ms`}
+                {site?.certDays != null && (
+                  <span className={site.certDays <= 15 ? "text-yellow" : "text-text-3"}>
+                    {" "}· certificat {site.certDays < 0 ? "expiré" : `valide ${site.certDays} j`}
+                  </span>
+                )}
+              </span>
+              <button className="text-text-3 hover:text-text disabled:opacity-40" title="Vérifier maintenant" disabled={checking} onClick={checkSite}>
+                <RefreshCw size={14} className={checking ? "animate-spin" : ""} />
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-2 flex-wrap">
             <span className="flex-1 text-text-2">
               {plan ? (plan.changed.length ? `${plan.changed.length} fichier(s) à envoyer sur ${plan.total}` : `À jour (${plan.total} fichiers)`) : "…"}
@@ -135,6 +173,7 @@ export default function DeployCard({ p }: { p: Project }) {
               {busy ? "Envoi…" : "Déployer"}
             </button>
           </div>
+          </>
         ) : (
           <div className="flex items-center gap-3">
             <span className="flex-1 text-text-2">Envoie le projet sur un hébergeur (o2switch, Alwaysdata, serveur de l'école…) en SFTP ou FTPS.</span>

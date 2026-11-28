@@ -95,6 +95,7 @@ pub fn run() {
             deploy::deploy_set,
             deploy::deploy_plan,
             deploy::deploy_run,
+            deploy::deploy_site_status,
             deploy::deploy_pick_key,
             system::system_set,
             system::app_quit,
@@ -307,6 +308,7 @@ pub fn run() {
         .on_window_event(system::on_window_event)
         .setup(|app| {
             services::init(app.handle());
+            deploy::watch(app.handle());
             system::init(app.handle())?;
             Ok(())
         })

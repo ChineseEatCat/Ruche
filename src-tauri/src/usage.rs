@@ -105,6 +105,7 @@ fn groups(me: u32, snap: Snapshot) -> Vec<Group> {
 
 /// Processus Windows avec mémoire, processeur (deux relevés à 1 s d'intervalle, en % d'un cœur) et ligne de commande.
 const SCRIPT: &str = r#"$ErrorActionPreference='SilentlyContinue'
+[Console]::OutputEncoding=[Text.Encoding]::UTF8
 $a=@{}; Get-Process | ForEach-Object { $a[$_.Id]=$_.TotalProcessorTime.TotalMilliseconds }
 $t=[Diagnostics.Stopwatch]::StartNew(); Start-Sleep -Milliseconds 1000
 $cpu=@{}; Get-Process | ForEach-Object { if ($a.ContainsKey($_.Id)) { $cpu[$_.Id]=($_.TotalProcessorTime.TotalMilliseconds-$a[$_.Id])/$t.Elapsed.TotalMilliseconds*100 } }

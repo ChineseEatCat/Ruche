@@ -606,7 +606,17 @@ export interface DeployTarget {
   remoteDir: string;
   key: string | null;
   vendor: boolean;
+  /** Adresse publique surveillée (site tombé, certificat qui expire). */
+  siteUrl: string | null;
 }
+export interface SiteStatus {
+  code: number;
+  error: string | null;
+  certDays: number | null;
+  ms: number;
+  checked: number;
+}
+export const deploySiteStatus = (id: string, now: boolean) => invoke<SiteStatus | null>("deploy_site_status", { id, now });
 export const deployGet = (id: string) => invoke<(DeployTarget & { hasPassword: boolean }) | null>("deploy_get", { id });
 /** `password` : null = inchangé, "" = retiré. */
 export const deploySet = (id: string, target: DeployTarget, password: string | null) => invoke<void>("deploy_set", { id, target, password });

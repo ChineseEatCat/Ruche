@@ -873,7 +873,7 @@ pub(crate) fn log(app: &AppHandle, id: &str, line: String) {
 }
 
 /// Notification pour le centre de notifications (bus §6.16).
-fn notify(app: &AppHandle, title: String, body: String, level: &str, action: serde_json::Value) {
+pub(crate) fn notify(app: &AppHandle, title: String, body: String, level: &str, action: serde_json::Value) {
     let _ = app.emit_to(
         "main",
         "notification",
