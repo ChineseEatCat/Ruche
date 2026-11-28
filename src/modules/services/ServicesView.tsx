@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Play, RotateCw, Settings, Square } from "lucide-react";
 import { navigate, toast, useApp } from "../../lib/store";
 import { killPortOwner, portOwner, type ProcessInfo, type ServiceConfig } from "../../lib/tauri";
-import { loadLogs, restart, start, statusOf, stop } from "./services";
+import { DOT, loadLogs, restart, start, statusOf, stop } from "./services";
 import TunnelCard from "./TunnelCard";
 import DevMailCard from "./DevMailCard";
 
-export const DOT = { running: "bg-green", stopped: "bg-text-3", error: "bg-red" };
 const LABEL = { running: "En marche", stopped: "Arrêté", error: "Erreur" };
 
 const btn =

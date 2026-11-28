@@ -1,6 +1,6 @@
 import { notify } from "./modules/notifications/bus";
 import { updateCheck } from "./lib/tauri";
-import { useEffect } from "react";
+import { Suspense, useEffect } from "react";
 import Sidebar from "./components/Sidebar";
 import TitleBar from "./components/TitleBar";
 import { cycleProfile, useApp } from "./lib/store";
@@ -14,7 +14,7 @@ import { listenServices } from "./modules/services/services";
 import { listenTunnels } from "./modules/services/tunnels";
 import { listenPhpErrors } from "./modules/projects/errors";
 import { listenDevMail } from "./modules/services/devmail";
-import { remindOffers } from "./modules/tools/ToolsView";
+import { remindOffers } from "./modules/tools/offers";
 import NodePrompt, { LaunchCheck } from "./modules/projects/NodePrompt";
 import SpaceDialog from "./modules/webspaces/SpaceDialog";
 import DropDialog from "./components/DropDialog";
@@ -61,7 +61,13 @@ export default function App() {
         <div className={`flex-1 min-h-0 ${module.fullBleed ? "" : "overflow-y-auto px-[var(--page-x)] pt-[var(--page-y)] pb-10"}`}>
           {/* Nouvelle clé à chaque vue : l'animation d'entrée rejoue */}
           <div key={`${module.id}/${s.view.sub ?? ""}`} className={`${module.fullBleed || module.fit ? "h-full" : "min-h-full"} ${module.fullBleed ? "anim-fade" : "anim-view"}`}>
-            {isLocked(s, module.id) ? <LockScreen name={module.name} /> : <View module={module} sub={s.view.sub} />}
+            {isLocked(s, module.id) ? (
+              <LockScreen name={module.name} />
+            ) : (
+              <Suspense fallback={null}>
+                <View module={module} sub={s.view.sub} />
+              </Suspense>
+            )}
           </div>
         </div>
       </main>

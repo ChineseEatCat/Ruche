@@ -16,6 +16,9 @@ import {
 const MAX_LINES = 500;
 
 /** Types de services que l'on peut ajouter (même liste que `KINDS` côté Rust). */
+/** Couleur du point de statut d'un service. */
+export const DOT = { running: "bg-green", stopped: "bg-text-3", error: "bg-red" };
+
 export const SERVICE_KINDS: Record<ServiceKind, string> = {
   apache: "Apache",
   php: "PHP",

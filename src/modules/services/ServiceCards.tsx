@@ -24,7 +24,7 @@ import {
   type ServiceKind,
 } from "../../lib/tauri";
 import { configure, SERVICE_KINDS, statusOf } from "./services";
-import { DOT } from "./ServicesView";
+import { DOT } from "./services";
 
 const btn =
   "h-[32px] inline-flex items-center justify-center gap-1.5 px-3 rounded-[7px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40";

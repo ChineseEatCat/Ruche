@@ -1,4 +1,4 @@
-import { createElement, useEffect, useState, type ComponentType } from "react";
+import { createElement, lazy, useEffect, useState, type ComponentType } from "react";
 import {
   Briefcase, Container, GitPullRequest, Plus, Database, EthernetPort, Folder, SquareTerminal, FolderGit2, FolderPlus, Globe, GraduationCap, HardDrive, Home, LayoutGrid, Mail,
   CalendarDays, MessageSquare, NotebookPen, Server, Settings, User, Wrench, Bell, Workflow, Sun, Code2, Heart, Star, type LucideIcon,
@@ -6,34 +6,36 @@ import {
 import { forProfile, isModuleEnabled, type Data, type LayoutItem, type State, type View, type WebSpace, type WidgetSize } from "../lib/store";
 import { tools } from "../data/tools";
 import HomeView from "./home/HomeView";
-import SettingsView from "./settings/SettingsView";
-import ToolsView from "./tools/ToolsView";
 import { FavoriteAppsWidget } from "./apps/widgets";
-import AppsView from "./apps/AppsView";
 import { AppIcon } from "./apps/AppCard";
 import { favoriteApps, launch } from "./apps/apps";
 import WebModuleView from "./webspaces/WebView";
-import ServicesView from "./services/ServicesView";
 import { runningCount } from "./services/services";
 import { siteIcon, type InstalledApp } from "../lib/tauri";
 import { WebSpacesWidget } from "./webspaces/widgets";
 import { MailUnreadWidget } from "./mail/widgets";
 import { ServicesWidget } from "./services/widgets";
 import { RecentProjectsWidget } from "./projects/widgets";
-import ProjectsView from "./projects/ProjectsView";
-import DatabasesView from "./databases/DatabasesView";
-import TerminalView from "./terminal/TerminalView";
-import PortsView from "./ports/PortsView";
-import DockerView from "./docker/DockerView";
 import { openSpaceDialog } from "./webspaces/SpaceDialog";
-import GitHubView from "./github/GitHubView";
-import McdView from "./mcd/McdView";
 import AgendaView, { NextClassesWidget } from "./agenda/AgendaView";
 import { dbIcon, profileConnections } from "./databases/databases";
 import { profileProjects } from "./projects/projects";
-import NotesView from "./notes/NotesView";
 import { RecentNotificationsWidget } from "./notifications/widgets";
 import { TodayWidget } from "./home/TodayWidget";
+
+// Pages chargées à la première ouverture (démarrage plus rapide, moins de mémoire)
+const SettingsView = lazy(() => import("./settings/SettingsView"));
+const ToolsView = lazy(() => import("./tools/ToolsView"));
+const AppsView = lazy(() => import("./apps/AppsView"));
+const ServicesView = lazy(() => import("./services/ServicesView"));
+const ProjectsView = lazy(() => import("./projects/ProjectsView"));
+const DatabasesView = lazy(() => import("./databases/DatabasesView"));
+const TerminalView = lazy(() => import("./terminal/TerminalView"));
+const PortsView = lazy(() => import("./ports/PortsView"));
+const DockerView = lazy(() => import("./docker/DockerView"));
+const GitHubView = lazy(() => import("./github/GitHubView"));
+const McdView = lazy(() => import("./mcd/McdView"));
+const NotesView = lazy(() => import("./notes/NotesView"));
 
 /** Icônes lucide référencées par nom dans les données (profils, espaces). */
 /** Icône d'une catégorie : dossier de sa couleur. Mise en cache par couleur. */

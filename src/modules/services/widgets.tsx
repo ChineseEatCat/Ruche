@@ -2,7 +2,7 @@ import { Play, Square } from "lucide-react";
 import Empty from "../../components/Empty";
 import { navigate, useApp } from "../../lib/store";
 import { start, statusOf, stop } from "./services";
-import { DOT } from "./ServicesView";
+import { DOT } from "./services";
 
 /** Services en marche et arrêtés, avec démarrer / arrêter. */
 export function ServicesWidget() {

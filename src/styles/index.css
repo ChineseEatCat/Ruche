@@ -46,6 +46,12 @@ body {
   }
 }
 
+/* Contour visible au clavier (Tab) sur les éléments cliquables qui ne sont pas des boutons natifs */
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* Aperçu Markdown des notes */
 .md {
   @apply text-[14.5px] leading-[1.7] select-text;

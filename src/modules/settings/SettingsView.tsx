@@ -31,6 +31,7 @@ const input =
 /** Système (§6.14) : démarrage avec Windows, zone de notification. Réglages gardés côté Rust (system.json, registre). */
 function SystemSection() {
   const closeCheck = useApp((s) => s.closeCheck);
+  const idle = useApp((s) => s.ui.webIdleMinutes);
   const [sys, setSys] = useState<SystemSettings | null>(null);
   useEffect(() => {
     systemGet().then(setSys, () => {});
@@ -47,6 +48,15 @@ function SystemSection() {
       </Row>
       <Row label="Vérifier avant de fermer" hint="En quittant, Ruche signale les projets avec des fichiers modifiés ou des commits pas encore poussés.">
         <Switch on={closeCheck} label="Vérifier avant de fermer" onToggle={() => setState({ closeCheck: !closeCheck })} />
+      </Row>
+      <Row label="Fermer les sites inutilisés" hint="Un site intégré resté caché ce temps-là est fermé pour libérer la mémoire. La connexion est gardée.">
+        <select className={select} value={idle} onChange={(e) => setState((s) => ({ ui: { ...s.ui, webIdleMinutes: +e.target.value } }))}>
+          {[5, 15, 30, 60, 0].map((m) => (
+            <option key={m} value={m}>
+              {m ? `Après ${m} min` : "Jamais"}
+            </option>
+          ))}
+        </select>
       </Row>
       <UpdateRow />
       <Row label="Raccourci global" hint="Ouvre Ruche et la recherche, même quand Ruche est en arrière-plan.">

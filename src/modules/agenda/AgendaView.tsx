@@ -4,6 +4,7 @@ import { setState, toast, useApp, type AgendaEvent } from "../../lib/store";
 import type { ModuleDef } from "../registry";
 import { COLORS } from "../webspaces/SpaceDialog";
 import { openOrCreateNote, safeName } from "../notes/notes";
+import { pressable } from "../../lib/pressable";
 import {
   addDays, agendaAddFile, agendaAddUrl, agendaRemove, dayKind, deleteEvent, hm, KINDS, loadAgenda, ownEvent, parseLocal, sameDay, saveEvent, slots, startOfDay, startOfWeek, toInput,
   type CalendarKind, type Slot,
@@ -204,7 +205,7 @@ function EventForm({ initial, slot, close }: { initial: AgendaEvent; slot?: Slot
 function Chip({ x, compact, open, sel }: { x: Slot; compact?: boolean; open: (x: Slot) => void; sel?: string }) {
   return (
     <div
-      onClick={(ev) => (ev.stopPropagation(), open(x))}
+      {...pressable((ev) => (ev.stopPropagation(), open(x)))}
       className={`rounded-[5px] px-1.5 py-0.5 text-[12px] leading-tight truncate border-l-[3px] cursor-pointer hover:brightness-125 ${x.key === sel ? "bg-accent-soft ring-1 ring-accent font-semibold" : "bg-surface-2"}`}
       style={{ borderColor: x.cal.color }}
       title={`${x.allDay ? "Journée" : `${hm(x.start)}–${hm(x.end)}`} · ${x.title}${x.location ? ` · ${x.location}` : ""}`}
@@ -313,7 +314,7 @@ function Week({ cursor, list, open, create, sel }: GridProps) {
               .map((x) => (
                 <div
                   key={x.key}
-                  onClick={(ev) => (ev.stopPropagation(), open(x))}
+                  {...pressable((ev) => (ev.stopPropagation(), open(x)))}
                   className={`absolute left-0.5 right-0.5 rounded-[6px] px-1.5 py-1 overflow-hidden text-[12px] leading-tight border-l-[3px] cursor-pointer hover:brightness-125 ${x.key === sel ? "ring-2 ring-accent z-10 shadow-lg" : ""}`}
                   style={{ top: top(x.start), height: Math.max(20, top(x.end) - top(x.start) - 2), borderColor: x.cal.color, background: `${x.cal.color}${x.key === sel ? "66" : "26"}` }}
                   title={`${hm(x.start)}–${hm(x.end)} · ${x.title}${x.location ? ` · ${x.location}` : ""}`}

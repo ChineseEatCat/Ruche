@@ -5,6 +5,7 @@ import { toast, useApp } from "../../lib/store";
 import { ago } from "../projects/projects";
 import type { ModuleDef } from "../registry";
 import Repos from "./Repos";
+import { pressable } from "../../lib/pressable";
 import {
   githubItems, githubLoginCancel, githubLoginStart, githubLoginWait, githubLogout, githubMarkRead, githubSetClientId, githubStatus,
   refreshGithub, REASONS, type GhItem, type GhStatus,
@@ -102,7 +103,7 @@ function Login({ done }: { done: () => void }) {
 
 function Row({ url, title, meta, right }: { url: string; title: React.ReactNode; meta: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div className="group flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2 cursor-pointer" onClick={() => openUrl(url)}>
+    <div className="group flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2 cursor-pointer" {...pressable(() => openUrl(url))}>
       <div className="flex-1 min-w-0">
         <div className="font-medium truncate">{title}</div>
         <div className="text-[12.5px] text-text-3 truncate">{meta}</div>

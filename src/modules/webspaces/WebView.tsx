@@ -14,6 +14,8 @@ const toolBtn = "w-[30px] h-[30px] rounded-[6px] grid place-items-center text-te
 
 /** Webviews créées (clés), pour fermer celles d'une autre catégorie. */
 const opened = new Set<string>();
+/** Dernier instant où chaque webview était à l'écran (Infinity = affichée en ce moment). */
+const seen = new Map<string, number>();
 
 /** Catégorie d'un espace (celle du parent pour un sous-site), ou de la vue `cat:…` ; "" = sans catégorie. */
 function spaceGroup(d: Data, sub: string): string {
@@ -46,17 +48,26 @@ export function watchWebviews() {
     if (d.view === last) return;
     last = d.view;
     const group = viewGroup(d, d.view.module, d.view.sub);
-    const stale = [...opened].filter((k) => keyGroup(d, k) !== group);
-    if (!stale.length) return;
-    for (const k of stale) {
-      opened.delete(k);
-      closeWebSpace(k).catch(() => {});
-    }
-    setState((s) => ({
-      webStates: Object.fromEntries(Object.entries(s.webStates).filter(([k]) => !stale.includes(k))),
-      liveUnread: Object.fromEntries(Object.entries(s.liveUnread).filter(([k]) => !stale.includes(k))),
-    }));
+    closeAll([...opened].filter((k) => keyGroup(d, k) !== group));
   });
+  // Sites de la section restés masqués trop longtemps : fermés aussi
+  setInterval(() => {
+    const min = getState().ui.webIdleMinutes;
+    if (min > 0) closeAll([...opened].filter((k) => Date.now() - (seen.get(k) ?? 0) > min * 60_000));
+  }, 60_000);
+}
+
+function closeAll(stale: string[]) {
+  if (!stale.length) return;
+  for (const k of stale) {
+    opened.delete(k);
+    seen.delete(k);
+    closeWebSpace(k).catch(() => {});
+  }
+  setState((s) => ({
+    webStates: Object.fromEntries(Object.entries(s.webStates).filter(([k]) => !stale.includes(k))),
+    liveUnread: Object.fromEntries(Object.entries(s.liveUnread).filter(([k]) => !stale.includes(k))),
+  }));
 }
 
 /** Vue commune des modules web (espaces, Mail, Chat, Google Drive). */
@@ -138,12 +149,14 @@ export function WebPane({ target, extra }: { target: WebTarget; extra?: ReactNod
       return;
     }
     opened.add(target.key);
+    seen.set(target.key, Infinity);
     showWebSpace(target.key, target.url, target.partition, bounds()).catch((e) => toast(`${target.name} : ${e}`));
     // Fenêtre redimensionnée, barre latérale réduite… : la zone change, la webview suit
     const ro = new ResizeObserver(() => setWebSpaceBounds(target.key, bounds()).catch(() => {}));
     ro.observe(el);
     return () => {
       ro.disconnect();
+      if (opened.has(target.key)) seen.set(target.key, Date.now());
       hideWebSpace(target.key);
     };
   }, [target.key, target.url, target.partition, target.name, covered, offline, zoom]);
