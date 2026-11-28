@@ -6,7 +6,10 @@
 //! Les webviews sont masquées / affichées, pour garder sessions et réactivité. Celles d'une autre catégorie
 //! d'espaces sont fermées (`close_web_space`) pour libérer la mémoire ; la session reste dans leur dossier de données.
 
+use std::sync::LazyLock;
+
 use serde::{Deserialize, Serialize};
+use tauri::async_runtime::Mutex;
 use tauri::webview::{PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, Rect, Url, Webview, WebviewUrl};
 
@@ -42,6 +45,10 @@ fn valid_id(id: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err("identifiant de webview invalide".into()) }
 }
 
+/// Commandes de webview l'une après l'autre : créer une webview prend jusqu'à 2 s ; un « masquer » ou « fermer »
+/// envoyé pendant ce temps ne la trouverait pas, et le site resterait affiché par-dessus une autre vue.
+static ORDER: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
 fn label(id: &str) -> String {
     format!("web/{id}")
 }
@@ -61,6 +68,7 @@ fn emit_state(app: &AppHandle, id: &str, url: String, title: Option<String>) {
 #[tauri::command]
 pub async fn show_web_space(app: AppHandle, id: String, url: String, partition: String, bounds: Bounds) -> Result<(), String> {
     valid_id(&id)?;
+    let _order = ORDER.lock().await;
     if let Some(wv) = app.get_webview(&label(&id)) {
         wv.set_bounds(bounds.into()).map_err(|e| e.to_string())?;
         return wv.show().map_err(|e| e.to_string());
@@ -106,6 +114,7 @@ pub async fn show_web_space(app: AppHandle, id: String, url: String, partition: 
 
 #[tauri::command]
 pub async fn hide_web_space(app: AppHandle, id: String) -> Result<(), String> {
+    let _order = ORDER.lock().await;
     match webview(&app, &id) {
         Ok(wv) => wv.hide().map_err(|e| e.to_string()),
         Err(_) => Ok(()), // pas encore créée : rien à masquer
@@ -114,12 +123,14 @@ pub async fn hide_web_space(app: AppHandle, id: String) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn set_web_space_bounds(app: AppHandle, id: String, bounds: Bounds) -> Result<(), String> {
+    let _order = ORDER.lock().await;
     webview(&app, &id)?.set_bounds(bounds.into()).map_err(|e| e.to_string())
 }
 
 /// Ferme la webview (mémoire libérée) ; recréée au prochain affichage.
 #[tauri::command]
 pub async fn close_web_space(app: AppHandle, id: String) -> Result<(), String> {
+    let _order = ORDER.lock().await;
     match webview(&app, &id) {
         Ok(wv) => wv.close().map_err(|e| e.to_string()),
         Err(_) => Ok(()),
@@ -130,6 +141,7 @@ pub async fn close_web_space(app: AppHandle, id: String) -> Result<(), String> {
 /// restaient affichées sans que l'interface le sache).
 #[tauri::command]
 pub async fn close_web_spaces(app: AppHandle) {
+    let _order = ORDER.lock().await;
     for (label, wv) in app.webviews() {
         if label.starts_with("web/") {
             let _ = wv.close();

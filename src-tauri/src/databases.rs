@@ -989,6 +989,10 @@ fn csv_field(v: &str) -> String {
 #[tauri::command]
 pub async fn db_export(app: AppHandle, id: String, schema: Option<String>, sql: String, format: String) -> Result<Option<String>, String> {
     check(&find(&app, &id)?, &sql, false)?;
+    // Export = lecture : un UPDATE exporté par erreur ne doit rien modifier
+    if !statements(&sql).iter().all(|s| is_read(s)) {
+        return Err("l'export n'accepte que des requêtes de lecture (SELECT…)".into());
+    }
     let r = run(&app, &id, schema.as_deref(), sql, EXPORT_ROWS).await?;
     let content = if format == "json" {
         let rows: Vec<serde_json::Map<String, serde_json::Value>> = r

@@ -160,6 +160,18 @@ async fn columns(app: &AppHandle, id: &str, d: &str, schema: &str, tables: &[Str
                 };
                 push(&mut out, g(0).unwrap_or_default(), col);
             }
+            // `enum` de Laravel sous PostgreSQL : varchar + CHECK (col = ANY (ARRAY['a', 'b'])) ; valeurs permises seulement
+            let sql = format!(
+                "SELECT rel.relname, pg_get_constraintdef(con.oid) FROM pg_constraint con JOIN pg_class rel ON rel.oid = con.conrelid \
+                 JOIN pg_namespace n ON n.oid = rel.relnamespace WHERE con.contype = 'c' AND n.nspname = {s}"
+            );
+            for r in run(app, id, None, sql, 10_000).await?.rows {
+                let (Some(table), Some(def)) = (r.first().cloned().flatten(), r.get(1).cloned().flatten()) else { continue };
+                let Some((name, values)) = check_enum(&def) else { continue };
+                if let Some(c) = out.get_mut(&table).into_iter().flatten().find(|c| c.name == name && c.kind != "unknown") {
+                    c.full = format!("enum({})", values.iter().map(|v| format!("'{v}'")).collect::<Vec<_>>().join(","));
+                }
+            }
         }
         _ => {
             for t in tables {
@@ -187,6 +199,42 @@ async fn columns(app: &AppHandle, id: &str, d: &str, schema: &str, tables: &[Str
         }
     }
     Ok(out)
+}
+
+/// `CHECK (((statut)::text = ANY ((ARRAY['brouillon'::character varying, 'publie'::character varying])::text[])))`
+/// → (`statut`, [`brouillon`, `publie`]). None : autre forme de contrainte.
+fn check_enum(def: &str) -> Option<(String, Vec<String>)> {
+    let body = def.strip_prefix("CHECK")?.trim_start_matches([' ', '(']);
+    let (left, list) = body.split_once("= ANY")?;
+    let name = left.split("::").next()?.trim().trim_matches(['(', ')', ' ']).trim_matches('"').to_string();
+    if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    let list = list.split_once("ARRAY[")?.1.split_once(']')?.0;
+    // Littéraux entre apostrophes ('' = apostrophe) ; une virgule ou une apostrophe casserait le format enum(...) : refusée
+    let mut values = Vec::new();
+    let mut chars = list.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\'' {
+            continue;
+        }
+        let mut v = String::new();
+        while let Some(c) = chars.next() {
+            if c == '\'' {
+                if chars.peek() == Some(&'\'') {
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            v.push(c);
+        }
+        if v.contains([',', '\'']) {
+            return None;
+        }
+        values.push(v);
+    }
+    (!values.is_empty()).then_some((name, values))
 }
 
 fn push(out: &mut HashMap<String, Vec<Col>>, table: String, col: Col) {
@@ -280,6 +328,11 @@ fn value(d: &str, table: &str, c: &Col, rng: &mut Rng, row: usize, who: &Person,
 
     // Le nom de la colonne d'abord (email, prénom, prix…), puis le type
     if is_text || k == "json" || k == "jsonb" || k == "uuid" {
+        // Valeurs permises d'abord (CHECK d'un enum Laravel sous PostgreSQL), avant les règles par nom (role…)
+        if let Some(values) = c.full.strip_prefix("enum(").or_else(|| c.full.strip_prefix("set(")) {
+            let options: Vec<&str> = values.trim_end_matches(')').split(',').map(|v| v.trim().trim_matches('\'')).collect();
+            return text(rng.pick(&options).to_string());
+        }
         if has(&n, &["email", "mail", "courriel"]) {
             return text(format!("{}.{}{tag}@exemple.fr", ascii(who.first), ascii(who.last)));
         }
@@ -345,10 +398,6 @@ fn value(d: &str, table: &str, c: &Col, rng: &mut Rng, row: usize, who: &Person,
         }
         if has(&n, &["ip", "ip_address"]) {
             return text(format!("192.168.1.{}", rng.range(2, 254)));
-        }
-        if let Some(values) = c.full.strip_prefix("enum(").or_else(|| c.full.strip_prefix("set(")) {
-            let options: Vec<&str> = values.trim_end_matches(')').split(',').map(|v| v.trim().trim_matches('\'')).collect();
-            return text(rng.pick(&options).to_string());
         }
         let long = matches!(k, "text" | "tinytext" | "mediumtext" | "longtext" | "clob")
             || has(&n, &["description", "content", "contenu", "body", "texte", "text", "message", "comment", "commentaire", "resume", "bio", "details"]);
@@ -659,6 +708,19 @@ mod tests {
         assert_eq!(date.len(), 21, "{date}");
         assert_eq!(value("mysql", "user", &col("nom_complet", "varchar", "varchar(80)", Some(80)), &mut rng, 0, &who, None).unwrap(), "'Léa Dupont'");
         assert_eq!(value("mysql", "user", &col("nom", "varchar", "varchar(80)", Some(80)), &mut rng, 0, &who, None).unwrap(), "'Dupont'");
+    }
+
+    #[test]
+    fn laravel_enum_on_postgres() {
+        let def = "CHECK (((role)::text = ANY ((ARRAY['admin'::character varying, 'membre'::character varying])::text[])))";
+        assert_eq!(check_enum(def), Some(("role".into(), vec!["admin".into(), "membre".into()])));
+        assert_eq!(check_enum("CHECK (((statut)::text = ANY ((ARRAY['l''ami'::character varying])::text[])))"), None);
+        assert_eq!(check_enum("CHECK ((prix > (0)::numeric))"), None);
+        let mut rng = Rng::new();
+        let who = Person { first: "Léa", last: "Dupont", city: ("Lyon", "69003") };
+        let col = Col { name: "role".into(), kind: "varchar".into(), full: "enum('admin','membre')".into(), ..Default::default() };
+        let v = value("postgres", "users", &col, &mut rng, 0, &who, None).unwrap();
+        assert!(v == "'admin'" || v == "'membre'", "{v}");
     }
 
     /// Table vide avec `parent_id NOT NULL` vers elle-même : la première ligne pointe sur sa propre clé.

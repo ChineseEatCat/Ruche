@@ -166,6 +166,11 @@ function SqlPanel({ c, schema }: { c: DbConnection; schema: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Texte modifié : la confirmation demandée valait pour l'ancienne requête
+  const edit = (text: string) => {
+    setSql(text);
+    setConfirm(null);
+  };
 
   const execute = async (confirmed = false) => {
     if (!sql.trim() || busy) return;
@@ -193,7 +198,7 @@ function SqlPanel({ c, schema }: { c: DbConnection; schema: string | null }) {
   return (
     <div className="h-full flex flex-col">
       <div className="h-[160px] p-3 pb-2">
-        <SqlEditor value={sql} onChange={setSql} onRun={() => execute()} />
+        <SqlEditor value={sql} onChange={edit} onRun={() => execute()} />
       </div>
       <div className="flex items-center gap-1.5 px-3 pb-3">
         <button className={primary} disabled={busy || !sql.trim()} onClick={() => execute()}>
@@ -207,7 +212,7 @@ function SqlPanel({ c, schema }: { c: DbConnection; schema: string | null }) {
             <select
               className="absolute inset-0 opacity-0 cursor-pointer"
               value=""
-              onChange={(e) => e.target.value && setSql(e.target.value)}
+              onChange={(e) => e.target.value && edit(e.target.value)}
               aria-label="Historique des requêtes"
             >
               <option value="">Historique</option>
