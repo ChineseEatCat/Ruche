@@ -581,6 +581,16 @@ export const wingetInstall = (id: string, upgrade: boolean) => invoke<void>("win
 export const qrCode = (text: string) => invoke<{ size: number; dark: boolean[] }>("qr_code", { text });
 
 export const updateCheck = () => invoke<{ version: string; notes: string | null } | null>("update_check");
+/** Groupe de processus de Ruche : `core`, `ui`, `site:<session>` ou `proc` (pid = processus lancé par Ruche). */
+export interface UsageGroup {
+  key: string;
+  name: string;
+  pid: number;
+  memory: number;
+  cpu: number;
+  processes: number;
+}
+export const resourceUsage = () => invoke<UsageGroup[]>("resource_usage");
 export const releaseNotes = () => invoke<string | null>("release_notes");
 export const uiErrorRead = () => invoke<string>("ui_error_read");
 export const uiErrorClear = () => invoke<void>("ui_error_clear");

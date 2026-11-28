@@ -13,6 +13,7 @@ import { syncPull } from "../../lib/sync";
 import { defaults, flushStore, type Data } from "../../lib/store";
 import { ago } from "../projects/projects";
 import { LockSection, TrashSection } from "./PrivacySections";
+import UsageSection from "./UsageSection";
 import ProfilesSection from "../profiles/ProfilesSection";
 import {
   applyWindowProfile,
@@ -127,7 +128,7 @@ function ErrorLogRow() {
         </button>
       </Row>
       {log !== null && (
-        <div className="flex flex-col gap-2 pb-3">
+        <div className="flex flex-col gap-2 px-5 py-4">
           <pre className="max-h-[320px] overflow-auto p-3 rounded-[8px] border border-border bg-bg text-[12px] text-text-2 whitespace-pre-wrap break-all">
             {log.trim() || "Aucune erreur notée."}
           </pre>
@@ -597,6 +598,7 @@ export default function SettingsView() {
       )}
 
       <SystemSection />
+      <UsageSection />
 
       <DataSection />
 

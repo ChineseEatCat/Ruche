@@ -67,6 +67,9 @@ export function watchWebviews() {
   }, 60_000);
 }
 
+/** Ferme les sites ouverts dont la clé (`mail/outlook`…) correspond (Paramètres > Consommation). */
+export const closeSites = (match: (key: string) => boolean) => closeAll([...opened].filter(match));
+
 function closeAll(stale: string[]) {
   if (!stale.length) return;
   for (const k of stale) {

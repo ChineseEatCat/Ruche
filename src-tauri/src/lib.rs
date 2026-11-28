@@ -8,6 +8,7 @@ mod precheck;
 mod presentation;
 mod tunnels;
 mod updater;
+mod usage;
 mod agenda;
 mod apps;
 mod backup;
@@ -148,6 +149,7 @@ pub fn run() {
             devmail::devmail_delete,
             updater::update_check,
             updater::release_notes,
+            usage::resource_usage,
             updater::update_install,
             projects::projects_pending,
             databases::project_env_db,
