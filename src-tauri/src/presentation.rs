@@ -78,6 +78,22 @@ fn capture_name(path: &str) -> String {
     if slug.is_empty() { "accueil".into() } else { slug.chars().take(60).collect() }
 }
 
+/// Noms de fichier des pages, sans doublon : `/admin/users` et `/admin-users` donneraient le même.
+fn capture_names(pages: &[String]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for page in pages {
+        let base = capture_name(page);
+        let mut name = base.clone();
+        let mut n = 2;
+        while names.contains(&name) {
+            name = format!("{base}-{n}");
+            n += 1;
+        }
+        names.push(name);
+    }
+    names
+}
+
 /// Captures d'écran des pages du projet (Edge sans fenêtre) dans `docs/captures` : pour le README, le dossier
 /// écrit ou le zip du rendu. Ordinateur (1440×900) et, en option, téléphone (390×844). Renvoie les fichiers créés.
 #[tauri::command(async)]
@@ -93,10 +109,10 @@ pub fn project_screenshots(app: AppHandle, id: String, pages: Vec<String>, mobil
     let profile = app.path().app_data_dir().map_err(|e| e.to_string())?.join("captures");
     let sizes: &[(&str, &str)] = if mobile { &[("", "1440,900"), ("-mobile", "390,844")] } else { &[("", "1440,900")] };
     let mut done = Vec::new();
-    for page in &pages {
+    for (page, name) in pages.iter().zip(capture_names(&pages)) {
         let url = format!("{}{page}", base.trim_end_matches('/'));
         for (suffix, size) in sizes {
-            let file = dir.join(format!("{}{suffix}.png", capture_name(page)));
+            let file = dir.join(format!("{name}{suffix}.png"));
             let _ = std::fs::remove_file(&file);
             // ponytail: pas de délai max ; --virtual-time-budget laisse 5 s aux scripts de la page avant la capture
             let out = Command::new(&edge)
@@ -136,5 +152,7 @@ mod tests {
         assert!(valid_page("/") && valid_page("/produits?page=2") && !valid_page("//evil.com") && !valid_page("login") && !valid_page("/a b"));
         assert_eq!(capture_name("/"), "accueil");
         assert_eq!(capture_name("/Admin/users?x=1"), "admin-users-x-1");
+        let pages = ["/admin/users", "/admin-users", "/admin/users/"].map(String::from);
+        assert_eq!(capture_names(&pages), ["admin-users", "admin-users-2", "admin-users-3"]);
     }
 }

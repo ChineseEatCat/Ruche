@@ -842,7 +842,10 @@ pub async fn db_table(app: AppHandle, id: String, schema: String, table: String,
     let (sql, headers): (String, &[&str]) = match (view.as_str(), d) {
         ("data", _) => {
             let target = target(d, &schema, &table);
-            let mut r = run(&app, &id, None, format!("SELECT * FROM {target} LIMIT {} OFFSET {}", PAGE + 1, page * PAGE), PAGE + 1).await?;
+            // Tri par clé primaire : sans lui, PostgreSQL déplace une ligne modifiée vers une autre page
+            let pk = db_primary_key(app.clone(), id.clone(), schema.clone(), table.clone()).await.unwrap_or_default();
+            let order = if pk.is_empty() { String::new() } else { format!(" ORDER BY {}", pk.iter().map(|c| quote_ident(d, c)).collect::<Vec<_>>().join(", ")) };
+            let mut r = run(&app, &id, None, format!("SELECT * FROM {target}{order} LIMIT {} OFFSET {}", PAGE + 1, page * PAGE), PAGE + 1).await?;
             r.truncated = r.rows.len() > PAGE;
             r.rows.truncate(PAGE);
             return Ok(r);

@@ -128,7 +128,8 @@ function starts(ev: IcsEvent, to: Date): Date[] {
     else if (freq === "YEARLY") batch = [at(s.getFullYear() + i * interval, s.getMonth(), s.getDate())];
     else return [s];
     for (const d of batch) {
-      if (d < s) continue;
+      // 31 en février, 29 février d'une année normale : date inexistante, sautée (RFC 5545)
+      if (d < s || ((freq === "MONTHLY" || freq === "YEARLY") && d.getDate() !== s.getDate())) continue;
       if (d.getTime() > limit || n >= count) return out;
       out.push(d);
       n++;
