@@ -1,6 +1,6 @@
 [package]
 name = "ruche"
-version = "0.7.0"
+version = "0.7.1"
 description = "Ruche"
 authors = ["noann"]
 edition = "2024"
