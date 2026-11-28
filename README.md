@@ -4,7 +4,15 @@ Application de bureau Windows qui regroupe au même endroit tout ce dont un étu
 
 Faite avec **Tauri 2** (Rust + WebView2) et **React + TypeScript** : légère (installeur d'environ 5 Mo), rapide et peu gourmande en mémoire.
 
-![Accueil](docs/apercus/apercu-home.png)
+![Accueil](docs/captures/accueil.png)
+
+| Projets | Databases |
+|---|---|
+| ![Fiche projet](docs/captures/projets.png) | ![Explorateur de base](docs/captures/databases.png) |
+| **Services** | **Agenda** |
+| ![Services](docs/captures/services.png) | ![Agenda](docs/captures/agenda.png) |
+
+*Captures faites avec des données de démo : `npx vite --config docs/demo/vite.config.ts`, puis `http://localhost:1430/?view=projects&sub=boutique` (interface seule, Tauri simulé).*
 
 ## Fonctionnalités
 
