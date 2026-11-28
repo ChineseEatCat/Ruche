@@ -78,6 +78,7 @@ pub fn run() {
             docker::docker_containers,
             docker::docker_action,
             docker::docker_logs,
+            docker::docker_died,
             terminal::term_open,
             terminal::term_write,
             terminal::term_resize,

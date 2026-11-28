@@ -202,7 +202,7 @@ Ne reprendre **aucun logo ni aucune marque** de ces produits : seulement l'espri
   - ses commandes Rust ;
   - ses badges éventuels.
 - Les modules s'activent et se désactivent dans **Paramètres > Modules**. Un module désactivé disparaît de la barre latérale.
-- But : pouvoir ajouter plus tard les applications « pas encore décidées » sans toucher au reste.
+- But : pouvoir ajouter un module sans toucher au reste.
 
 ### 6.1 Accueil en blocs (validé)
 
@@ -326,7 +326,7 @@ Recherche dans les applications, les espaces web et les outils. Entrée ouvre ou
 
 - Module intégré avec un chevron `>` : un sous-élément par service de chat.
 - Discord est le premier service. Il **passe de la section Espaces à Chat**.
-- D'autres services sont possibles plus tard (Teams, Slack, WhatsApp Web…), toujours en webview.
+- Autres services (Teams, Slack, WhatsApp Web…) : ajoutés par l'utilisateur (« Ajouter un compte »), toujours en webview.
 - Le badge de Chat est la somme des non-lus de tous les services.
 
 ### 6.9 Drive
@@ -444,7 +444,7 @@ Profils **École**, **Entreprise** et **Perso**. L'utilisateur peut en créer, r
   - Mail : nouveaux mails, via le titre des webviews ;
   - Chat : messages non lus ;
   - Services : service arrêté de façon inattendue, conflit de port.
-  - Plus tard : Agenda, GitHub, Docker.
+  - Agenda (rappels), GitHub (notifications), Docker : conteneur arrêté de lui-même (code non nul, sans `stop` ni `kill`), lu dans `/events` toutes les 15 s (`docker_died`).
 - **Interface** :
   - icône cloche dans la barre de titre avec un badge rouge ;
   - panneau latéral qui s'ouvre à droite, avec la liste groupée par jour ;
@@ -668,9 +668,6 @@ Redis et premier lancement (28/11/2026) : Redis aussi par WSL2 (`wsl.exe -e redi
 Profils et adresses (28/11/2026) : Paramètres > Profils : créer, renommer, icône, couleur, supprimer (au moins un profil gardé). Un profil supprimé : comptes, espaces, catégories, projets et connexions qui n'étaient que dans ce profil passent dans le profil actif (ou le premier autre ; `profile_forget` pour `projects.json` et `databases.json`) ; ses favoris, son accueil et ses modules sont retirés. Bouton « Modifier » (crayon) dans la barre d'outils des pages web (espaces, Mail, Chat, Drive) ; adresse changée : la page ouverte est recréée.
 
 Mises à jour (étape 7, faite le 20/11/2026) : le dépôt est privé, donc Ruche passe par l'API GitHub avec la connexion du module GitHub (compte avec accès au dépôt requis). `src-tauri/src/updater.rs` lit la dernière release, télécharge l'installeur et son `.sig`, vérifie la signature (minisign, clé publique dans le code) puis lance l'installeur en mode passif (`/P /UPDATE /R`). Vérification au démarrage (notification) et bouton dans Paramètres > Système. Clé privée : `%USERPROFILE%\.tauri\ruche.key` (hors dépôt, sans mot de passe, à sauvegarder : sans elle, plus aucune mise à jour possible). Pour publier : monter la version (package.json, Cargo.toml, tauri.conf.json), `npm run tauri build`, signer l'installeur avec `npx tauri signer sign -f <clé privée> -p "" <installeur>` (crée le `.sig`), tag `vX.Y.Z`, puis joindre `Ruche_X.Y.Z_x64-setup.exe` et son `.sig` à la release GitHub. La 0.2.0 utilisait encore le plugin updater (adresse publique) : elle se met à jour à la main.
-
-Plus tard (à définir) :
-- applications intégrées « pas encore décidées ».
 
 ---
 

@@ -150,6 +150,8 @@ export const dockerStartDesktop = () => invoke<void>("docker_start_desktop");
 export const dockerContainers = () => invoke<Container[]>("docker_containers");
 export const dockerAction = (id: string, action: "start" | "stop" | "restart") => invoke<void>("docker_action", { id, action });
 export const dockerLogs = (id: string) => invoke<string>("docker_logs", { id });
+/** Arrêts inattendus depuis `since` (secondes Unix) ; renvoie aussi le `since` du prochain appel. */
+export const dockerDied = (since: number) => invoke<[{ name: string; exitCode: string }[], number]>("docker_died", { since });
 
 // ---------- Projets (§6.12) ----------
 

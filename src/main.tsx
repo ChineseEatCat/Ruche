@@ -15,6 +15,7 @@ import { loadDatabases, watchDbStatus } from "./modules/databases/databases";
 import { loadNotes } from "./modules/notes/notes";
 import { listenTerminals } from "./modules/terminal/terminals";
 import { watchGithub } from "./modules/github/github";
+import { watchDocker } from "./modules/docker/docker";
 import { watchAgenda } from "./modules/agenda/agenda";
 import { watchWebviews } from "./modules/webspaces/WebView";
 import { watchNetwork } from "./lib/network";
@@ -36,6 +37,7 @@ initStore()
     loadNotes();
     listenTerminals();
     watchGithub();
+    watchDocker();
     watchAgenda();
     watchWebviews();
     watchNetwork();

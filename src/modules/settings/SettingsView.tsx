@@ -320,7 +320,7 @@ function RemoveButton({ kind, onRemoved }: { kind: UserFileKind; onRemoved: () =
 const IMAGES = ".png,.jpg,.jpeg,.webp,.gif,.svg";
 
 /** Modules qui envoient des notifications (§6.16). */
-const NATIVE_MODULES = ["mail", "chat", "services"];
+const NATIVE_MODULES = ["mail", "chat", "services", "docker"];
 
 const fmt = (n: number) => n.toLocaleString("fr-FR");
 const sizeText = (s: WindowSize) => (s.maximized ? "plein écran" : `${s.width} × ${s.height}`);

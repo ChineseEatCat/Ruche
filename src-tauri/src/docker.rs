@@ -5,7 +5,7 @@
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -198,6 +198,50 @@ pub fn docker_logs(id: String) -> Result<String, String> {
     Ok(demux(&body))
 }
 
+/// Conteneur arrêté de lui-même (plantage, mémoire épuisée) : code de sortie non nul, sans `stop` ni `kill` demandé.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Died {
+    name: String,
+    exit_code: String,
+}
+
+/// Arrêts inattendus entre `since` (inclus) et maintenant (exclu), en secondes Unix. Renvoie aussi la fin de la fenêtre,
+/// à redonner au prochain appel.
+#[tauri::command(async)]
+pub fn docker_died(since: i64) -> Result<(Vec<Died>, i64), String> {
+    let until = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs() as i64;
+    if since >= until {
+        return Ok((Vec::new(), since));
+    }
+    // 30 s de plus en arrière : `docker stop` attend jusqu'à 10 s entre `kill` et `die`
+    // filters = {"type":["container"],"event":["die","kill","stop"]}
+    let (status, body) = request(
+        "GET",
+        &format!(
+            "/events?since={}&until={until}&filters=%7B%22type%22%3A%5B%22container%22%5D%2C%22event%22%3A%5B%22die%22%2C%22kill%22%2C%22stop%22%5D%7D",
+            since - 30
+        ),
+    )?;
+    check(status, &body)?;
+    Ok((unexpected(&body, since, until), until))
+}
+
+/// Événements du moteur (un objet JSON par ligne) : `die` dans la fenêtre, code non nul, aucun `kill` / `stop` du même conteneur.
+fn unexpected(body: &[u8], since: i64, until: i64) -> Vec<Died> {
+    let events: Vec<Value> = serde_json::Deserializer::from_slice(body).into_iter().filter_map(Result::ok).collect();
+    let asked = |id: &Value| events.iter().any(|e| &e["Actor"]["ID"] == id && matches!(e["Action"].as_str(), Some("kill" | "stop")));
+    events
+        .iter()
+        .filter(|e| e["Action"] == "die" && (since..until).contains(&e["time"].as_i64().unwrap_or(0)) && !asked(&e["Actor"]["ID"]))
+        .filter_map(|e| {
+            let a = &e["Actor"]["Attributes"];
+            let code = a["exitCode"].as_str().filter(|c| *c != "0")?;
+            Some(Died { name: a["name"].as_str().unwrap_or("conteneur").to_string(), exit_code: code.to_string() })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,6 +260,24 @@ mod tests {
         assert_eq!(demux(b"tty brut"), "tty brut");
         assert!(check(409, br#"{"message":"conflit"}"#).unwrap_err() == "conflit");
         assert!(valid_ref("ma-base_1.2") && !valid_ref("../x") && !valid_ref("a?b") && !valid_ref(""));
+    }
+
+    #[test]
+    fn unexpected_deaths() {
+        let ev = |id: &str, action: &str, code: &str, t: i64| {
+            format!(r#"{{"Type":"container","Action":"{action}","Actor":{{"ID":"{id}","Attributes":{{"name":"c{id}","exitCode":"{code}"}}}},"time":{t}}}"#)
+        };
+        let body = [
+            ev("1", "die", "1", 100),  // plantage : signalé
+            ev("2", "kill", "", 95),   // docker stop : kill puis die, pas signalé
+            ev("2", "die", "143", 101),
+            ev("3", "die", "0", 102),  // fin normale : pas signalé
+            ev("4", "die", "137", 90), // avant la fenêtre : déjà vu
+        ]
+        .join("
+");
+        let died = unexpected(body.as_bytes(), 100, 110);
+        assert_eq!(died.iter().map(|d| (d.name.as_str(), d.exit_code.as_str())).collect::<Vec<_>>(), [("c1", "1")]);
     }
 
     #[test]
