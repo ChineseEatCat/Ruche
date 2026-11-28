@@ -126,6 +126,8 @@ function SpaceForm({ d }: { d: Extract<SpaceDialogState, { kind: "space" }> }) {
           w.id === existing.id ? { ...w, ...fields, category: parent ? null : category } : w.parent === existing.id ? { ...w, profileIds: profiles } : w,
         ),
       }));
+      // Adresse changée : la page déjà ouverte est recréée sur la nouvelle
+      if (existing.url !== href) closeWebSpace(`webspaces/${existing.id}`).catch(() => {});
     } else {
       const space: WebSpace = {
         id: newId("s"),

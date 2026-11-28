@@ -111,6 +111,28 @@ fn save(app: &AppHandle, projects: &[Project]) -> Result<(), String> {
     crate::write_json(&f, projects)
 }
 
+/// Retire un profil d'une liste ; un élément qui n'était que dans ce profil passe dans `fallback`.
+fn forget(ids: &mut Vec<String>, id: &str, fallback: &str) {
+    ids.retain(|x| x != id);
+    if ids.is_empty() {
+        ids.push(fallback.to_string());
+    }
+}
+
+/// Profil supprimé (§6.15) : retiré des projets et des connexions Databases, rien n'est perdu.
+#[tauri::command(async)]
+pub fn profile_forget(app: AppHandle, id: String, fallback: String) -> Result<(), String> {
+    if id == fallback || id.is_empty() || fallback.is_empty() {
+        return Err("profil invalide".into());
+    }
+    let mut projects = load(&app)?;
+    projects.iter_mut().for_each(|p| forget(&mut p.profile_ids, &id, &fallback));
+    save(&app, &projects)?;
+    let mut conns = crate::databases::load(&app)?;
+    conns.iter_mut().for_each(|c| forget(&mut c.profile_ids, &id, &fallback));
+    crate::databases::save(&app, &conns)
+}
+
 /// Relie une connexion du module Databases au projet.
 pub(crate) fn set_database(app: &AppHandle, id: &str, database: &str) -> Result<(), String> {
     let mut projects = load(app)?;
@@ -1092,6 +1114,16 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forget_profile() {
+        let mut both = vec!["ecole".to_string(), "perso".to_string()];
+        forget(&mut both, "perso", "ecole");
+        assert_eq!(both, ["ecole"]);
+        let mut only = vec!["perso".to_string()];
+        forget(&mut only, "perso", "ecole");
+        assert_eq!(only, ["ecole"]);
+    }
 
     /// Dossier sans Git : dépendances, caches et `.env` restent hors du zip ; le zip contient le reste.
     #[test]

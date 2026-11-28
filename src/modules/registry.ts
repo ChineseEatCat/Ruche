@@ -1,7 +1,7 @@
 import { createElement, useEffect, useState, type ComponentType } from "react";
 import {
   Briefcase, Container, GitPullRequest, Plus, Database, EthernetPort, Folder, SquareTerminal, FolderGit2, FolderPlus, Globe, GraduationCap, HardDrive, Home, LayoutGrid, Mail,
-  CalendarDays, MessageSquare, NotebookPen, Server, Settings, User, Wrench, Bell, Workflow, Sun, type LucideIcon,
+  CalendarDays, MessageSquare, NotebookPen, Server, Settings, User, Wrench, Bell, Workflow, Sun, Code2, Heart, Star, type LucideIcon,
 } from "lucide-react";
 import { forProfile, isModuleEnabled, type Data, type LayoutItem, type State, type View, type WebSpace, type WidgetSize } from "../lib/store";
 import { tools } from "../data/tools";
@@ -50,6 +50,10 @@ export const namedIcons: Record<string, LucideIcon> = {
   briefcase: Briefcase,
   user: User,
   globe: Globe,
+  home: Home,
+  code: Code2,
+  heart: Heart,
+  star: Star,
 };
 
 export type SectionId = "integrated" | "spaces" | "dev" | "apps" | "tools";

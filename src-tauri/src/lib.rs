@@ -187,6 +187,7 @@ pub fn run() {
             projects::project_node,
             projects::projects_list,
             projects::project_add,
+            projects::profile_forget,
             projects::project_clone,
             gitops::project_git_state,
             gitops::project_git_diff,

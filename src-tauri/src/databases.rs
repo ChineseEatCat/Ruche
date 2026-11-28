@@ -119,7 +119,7 @@ pub(crate) fn load(app: &AppHandle) -> Result<Vec<Connection>, String> {
     }
 }
 
-fn save(app: &AppHandle, list: &[Connection]) -> Result<(), String> {
+pub(crate) fn save(app: &AppHandle, list: &[Connection]) -> Result<(), String> {
     let f = file(app)?;
     crate::write_json(&f, list)
 }

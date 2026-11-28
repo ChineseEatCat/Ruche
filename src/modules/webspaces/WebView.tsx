@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, HardDrive, Lock, RotateCw } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Globe, HardDrive, Lock, Pencil, RotateCw } from "lucide-react";
 import Placeholder from "../../components/Placeholder";
 import { forProfile, getState, onStoreChange, setState, toast, useApp, type Data, type Drive, type View } from "../../lib/store";
 import { closeWebSpace, closeWebSpaces, driveRoots, hideWebSpace, setWebSpaceBounds, showWebSpace, webSpaceNavigate, type Bounds, type DriveRoot } from "../../lib/tauri";
@@ -8,6 +8,7 @@ import type { ModuleDef } from "../registry";
 import { webTarget, type WebTarget } from "./targets";
 import LocalDriveView from "../drive/LocalDriveView";
 import ModuleCards from "./ModuleCards";
+import { openSpaceDialog } from "./SpaceDialog";
 
 const toolBtn = "w-[30px] h-[30px] rounded-[6px] grid place-items-center text-text-2 hover:bg-hover hover:text-text";
 
@@ -148,6 +149,13 @@ export function WebPane({ target, extra }: { target: WebTarget; extra?: ReactNod
   }, [target.key, target.url, target.partition, target.name, covered, offline, zoom]);
 
   const nav = (action: "back" | "forward" | "reload") => webSpaceNavigate(target.key, action).catch(() => {});
+  // Nom, adresse et profils modifiables depuis la page (MCD exclu : adresse fixe)
+  const edit =
+    target.module === "webspaces"
+      ? () => openSpaceDialog({ kind: "space", edit: target.id })
+      : target.module === "mail" || target.module === "chat" || target.module === "drive"
+        ? () => openSpaceDialog({ kind: "account", module: target.module as "mail" | "chat" | "drive", edit: target.id })
+        : null;
 
   return (
     <div className="h-full flex flex-col">
@@ -172,6 +180,11 @@ export function WebPane({ target, extra }: { target: WebTarget; extra?: ReactNod
           <ExternalLink size={14} />
           Ouvrir dans le navigateur
         </button>
+        {edit && (
+          <button className={toolBtn} title="Modifier le nom ou l'adresse" onClick={edit}>
+            <Pencil size={14} />
+          </button>
+        )}
         {extra}
       </div>
       {/* Zone occupée par la webview native */}

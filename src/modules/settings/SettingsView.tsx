@@ -12,6 +12,7 @@ import { configBackupInfo, configBundle, configLoad, configRestore, configSave, 
 import { defaults, flushStore, type Data } from "../../lib/store";
 import { ago } from "../projects/projects";
 import { LockSection, TrashSection } from "./PrivacySections";
+import ProfilesSection from "../profiles/ProfilesSection";
 import {
   applyWindowProfile,
   profileSize,
@@ -486,6 +487,8 @@ export default function SettingsView() {
           />
         </Row>
       </Section>
+
+      <ProfilesSection />
 
       {services && (
         <section className="mt-8">

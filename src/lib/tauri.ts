@@ -205,6 +205,7 @@ export interface ProjectInfo {
 export type ProjectFields = Pick<Project, "name" | "editor" | "services" | "localUrl" | "npmScript" | "extraScripts" | "nodeVersion" | "php" | "host" | "database" | "containers" | "profileIds">;
 
 export const projectsList = () => invoke<Project[]>("projects_list");
+export const profileForget = (id: string, fallback: string) => invoke<void>("profile_forget", { id, fallback });
 export const projectAdd = (profileId: string) => invoke<Project | null>("project_add", { profileId });
 export const projectUpdate = (id: string, f: ProjectFields) => invoke<Project[]>("project_update", { id, ...f });
 /** Redémarre Apache (si lancé par Ruche) et met à jour le fichier hosts (fenêtre UAC si besoin). */

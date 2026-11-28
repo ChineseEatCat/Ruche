@@ -665,14 +665,12 @@ Manques comblés (28/11/2026) : comptes Mail / Chat / Drive ajoutés, modifiés 
 
 Redis et premier lancement (28/11/2026) : Redis aussi par WSL2 (`wsl.exe -e redis-server`, à installer dans la distribution, dossier de données en `/mnt/<lecteur>/…`) ou Docker Desktop (`docker run --rm --name ruche-redis`, image `redis:7-alpine`, port publié sur 127.0.0.1, conteneur resté d'une session interrompue retiré au démarrage), proposés comme versions du service ; arrêt propre de Redis par `SHUTDOWN` sur son port. Plus de « Noann » par défaut : au premier lancement (pas de `user` dans `store.json`), Ruche demande prénom et pseudo, pré-remplis avec le compte Windows.
 
+Profils et adresses (28/11/2026) : Paramètres > Profils : créer, renommer, icône, couleur, supprimer (au moins un profil gardé). Un profil supprimé : comptes, espaces, catégories, projets et connexions qui n'étaient que dans ce profil passent dans le profil actif (ou le premier autre ; `profile_forget` pour `projects.json` et `databases.json`) ; ses favoris, son accueil et ses modules sont retirés. Bouton « Modifier » (crayon) dans la barre d'outils des pages web (espaces, Mail, Chat, Drive) ; adresse changée : la page ouverte est recréée.
+
 Mises à jour (étape 7, faite le 20/11/2026) : le dépôt est privé, donc Ruche passe par l'API GitHub avec la connexion du module GitHub (compte avec accès au dépôt requis). `src-tauri/src/updater.rs` lit la dernière release, télécharge l'installeur et son `.sig`, vérifie la signature (minisign, clé publique dans le code) puis lance l'installeur en mode passif (`/P /UPDATE /R`). Vérification au démarrage (notification) et bouton dans Paramètres > Système. Clé privée : `%USERPROFILE%\.tauri\ruche.key` (hors dépôt, sans mot de passe, à sauvegarder : sans elle, plus aucune mise à jour possible). Pour publier : monter la version (package.json, Cargo.toml, tauri.conf.json), `npm run tauri build`, signer l'installeur avec `npx tauri signer sign -f <clé privée> -p "" <installeur>` (crée le `.sig`), tag `vX.Y.Z`, puis joindre `Ruche_X.Y.Z_x64-setup.exe` et son `.sig` à la release GitHub. La 0.2.0 utilisait encore le plugin updater (adresse publique) : elle se met à jour à la main.
 
 Plus tard (à définir) :
-- autres services de chat ;
-- catégories ;
-- sous-sites Ynov ;
-- applications intégrées « pas encore décidées » ;
-- release et installeur.
+- applications intégrées « pas encore décidées ».
 
 ---
 
@@ -696,7 +694,7 @@ Plus tard (à définir) :
   - vue semaine et mois, en distinguant les jours école et les jours entreprise ;
   - les rappels passent par le centre de notifications (6.16) ;
   - fournit un bloc « Prochains cours » pour l'accueil.
-  - Source exacte de l'emploi du temps Ynov : à définir.
+  - Source de l'emploi du temps Ynov : export iCal personnel d'HyperPlanning (`hp26.ynov.com`, lien avec clé `icalsecurise`, ajouté par URL dans l'agenda).
 
 ### 11.3 Développement
 
