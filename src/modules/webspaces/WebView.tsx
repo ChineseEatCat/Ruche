@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, HardDrive, Lock, Pencil, RotateCw } from "lucide-react";
 import Placeholder from "../../components/Placeholder";
 import { forProfile, getState, onStoreChange, setState, toast, useApp, type Data, type Drive, type View } from "../../lib/store";
-import { closeWebSpace, closeWebSpaces, driveRoots, hideWebSpace, setWebSpaceBounds, showWebSpace, webSpaceNavigate, type Bounds, type DriveRoot } from "../../lib/tauri";
+import { closeWebSpace, closeWebSpaces, suspendWebSpace, driveRoots, hideWebSpace, setWebSpaceBounds, showWebSpace, webSpaceNavigate, type Bounds, type DriveRoot } from "../../lib/tauri";
 import type { ModuleDef } from "../registry";
 import { webTarget, type WebTarget } from "./targets";
 import LocalDriveView from "../drive/LocalDriveView";
@@ -16,6 +16,8 @@ const toolBtn = "w-[30px] h-[30px] rounded-[6px] grid place-items-center text-te
 const opened = new Set<string>();
 /** Dernier instant où chaque webview était à l'écran (Infinity = affichée en ce moment). */
 const seen = new Map<string, number>();
+/** Webviews mises en pause (reprise automatique à l'affichage). */
+const paused = new Set<string>();
 
 /** Catégorie d'un espace (celle du parent pour un sous-site), ou de la vue `cat:…` ; "" = sans catégorie. */
 function spaceGroup(d: Data, sub: string): string {
@@ -50,10 +52,18 @@ export function watchWebviews() {
     const group = viewGroup(d, d.view.module, d.view.sub);
     closeAll([...opened].filter((k) => keyGroup(d, k) !== group));
   });
-  // Sites de la section restés masqués trop longtemps : fermés aussi
   setInterval(() => {
+    const hidden = (k: string) => Date.now() - (seen.get(k) ?? 0);
+    // Masqué depuis 1 min : mis en pause (Mail et Chat exclus, leurs badges de non-lus doivent suivre)
+    for (const k of opened) {
+      if (!paused.has(k) && hidden(k) > 60_000 && !/^(mail|chat)\//.test(k)) {
+        paused.add(k);
+        suspendWebSpace(k).catch(() => {});
+      }
+    }
+    // Masqué trop longtemps : fermé
     const min = getState().ui.webIdleMinutes;
-    if (min > 0) closeAll([...opened].filter((k) => Date.now() - (seen.get(k) ?? 0) > min * 60_000));
+    if (min > 0) closeAll([...opened].filter((k) => hidden(k) > min * 60_000));
   }, 60_000);
 }
 
@@ -62,6 +72,7 @@ function closeAll(stale: string[]) {
   for (const k of stale) {
     opened.delete(k);
     seen.delete(k);
+    paused.delete(k);
     closeWebSpace(k).catch(() => {});
   }
   setState((s) => ({
@@ -150,6 +161,7 @@ export function WebPane({ target, extra }: { target: WebTarget; extra?: ReactNod
     }
     opened.add(target.key);
     seen.set(target.key, Infinity);
+    paused.delete(target.key);
     showWebSpace(target.key, target.url, target.partition, bounds()).catch((e) => toast(`${target.name} : ${e}`));
     // Fenêtre redimensionnée, barre latérale réduite… : la zone change, la webview suit
     const ro = new ResizeObserver(() => setWebSpaceBounds(target.key, bounds()).catch(() => {}));

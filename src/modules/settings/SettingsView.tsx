@@ -49,7 +49,7 @@ function SystemSection() {
       <Row label="Vérifier avant de fermer" hint="En quittant, Ruche signale les projets avec des fichiers modifiés ou des commits pas encore poussés.">
         <Switch on={closeCheck} label="Vérifier avant de fermer" onToggle={() => setState({ closeCheck: !closeCheck })} />
       </Row>
-      <Row label="Fermer les sites inutilisés" hint="Un site intégré resté caché ce temps-là est fermé pour libérer la mémoire. La connexion est gardée.">
+      <Row label="Fermer les sites inutilisés" hint="Un site caché est mis en pause au bout d'1 min (Mail et Chat exceptés), puis fermé après ce délai. La connexion est gardée.">
         <select className={select} value={idle} onChange={(e) => setState((s) => ({ ui: { ...s.ui, webIdleMinutes: +e.target.value } }))}>
           {[5, 15, 30, 60, 0].map((m) => (
             <option key={m} value={m}>

@@ -86,7 +86,7 @@ export interface UI {
   density: "comfortable" | "compact";
   /** Ordre des sections de la barre latérale (ids) ; absentes = à la suite, dans l'ordre d'origine. */
   sectionOrder: string[];
-  /** Site intégré masqué depuis tant de minutes : fermé pour libérer la mémoire (0 = jamais). */
+  /** Site intégré masqué depuis tant de minutes : fermé pour libérer la mémoire (0 = jamais). Mis en pause dès 1 min. */
   webIdleMinutes: number;
 }
 
@@ -203,7 +203,7 @@ export const defaults: Data = {
     windowProfile: null,
     density: "comfortable",
     sectionOrder: [],
-    webIdleMinutes: 15,
+    webIdleMinutes: 60,
   },
   modules: {},
   activeProfile: "ecole",

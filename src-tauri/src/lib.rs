@@ -234,6 +234,7 @@ pub fn run() {
             webspaces::set_web_space_bounds,
             webspaces::web_space_navigate,
             webspaces::close_web_space,
+            webspaces::suspend_web_space,
             webspaces::close_web_spaces,
             mcd::mcd_start,
             mcd::mcd_stop,

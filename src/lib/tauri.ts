@@ -44,6 +44,7 @@ export const webSpaceNavigate = (id: string, action: "back" | "forward" | "reloa
   queued(() => invoke<void>("web_space_navigate", { id, action }));
 /** Ferme la webview pour libérer la mémoire ; la session reste (dossier de données). */
 export const closeWebSpace = (id: string) => queued(() => invoke<void>("close_web_space", { id }));
+export const suspendWebSpace = (id: string) => queued(() => invoke<void>("suspend_web_space", { id }));
 /** Démarre Merise Studio (MCD / MLD) si besoin ; renvoie son adresse locale. */
 export const closeWebSpaces = () => queued(() => invoke<void>("close_web_spaces"));
 export const mcdStart = () => invoke<string>("mcd_start");

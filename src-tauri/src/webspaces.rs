@@ -137,6 +137,28 @@ pub async fn close_web_space(app: AppHandle, id: String) -> Result<(), String> {
     }
 }
 
+/// Met en pause une page masquée (WebView2 `TrySuspend`) : plus de processeur et moins de mémoire, sans perdre
+/// la page ni la connexion. Elle reprend seule quand elle est réaffichée (`show`).
+#[tauri::command]
+pub async fn suspend_web_space(app: AppHandle, id: String) -> Result<(), String> {
+    let _order = ORDER.lock().await;
+    let Ok(wv) = webview(&app, &id) else { return Ok(()) };
+    wv.with_webview(|pw| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+        use windows::core::Interface;
+        let controller = pw.controller();
+        let mut visible = windows::core::BOOL::default();
+        // Refusé par WebView2 sur une page visible
+        if controller.IsVisible(&mut visible).is_err() || visible.as_bool() {
+            return;
+        }
+        if let Ok(core) = controller.CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_3>()) {
+            let _ = core.TrySuspend(&webview2_com::TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+
 /// Ferme toutes les webviews externes : au chargement de l'interface (après un rechargement, celles d'avant
 /// restaient affichées sans que l'interface le sache).
 #[tauri::command]
