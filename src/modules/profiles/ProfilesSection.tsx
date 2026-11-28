@@ -5,7 +5,6 @@ import { namedIcons } from "../registry";
 import { COLORS } from "../webspaces/SpaceDialog";
 import { addProfile, fallbackOf, removeProfile, updateProfile } from "./profiles";
 
-const ICONS = Object.keys(namedIcons);
 const input = "h-[32px] px-3 rounded-[8px] border border-border bg-bg text-text outline-none focus:border-border-strong min-w-0";
 const btn = "h-[32px] inline-flex items-center gap-2 px-3 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2";
 const iconBtn = "w-[32px] h-[32px] flex-none rounded-[8px] grid place-items-center border border-border hover:bg-surface-2";
@@ -14,6 +13,8 @@ const iconBtn = "w-[32px] h-[32px] flex-none rounded-[8px] grid place-items-cent
 export default function ProfilesSection() {
   const s = useApp((s) => s);
   const [confirm, setConfirm] = useState<string | null>(null);
+  // Lu au rendu, pas au chargement : registry importe Paramètres, qui importe ce fichier (import circulaire)
+  const ICONS = Object.keys(namedIcons);
 
   return (
     <section className="mt-8">
