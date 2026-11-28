@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { navigate, toast, useApp } from "../../lib/store";
 import { dbFill, dbFillTables, dbSchemas, type FillResult, type FillTable } from "../../lib/tauri";
-import { isLocal, loadDatabases, profileConnections } from "../databases/databases";
+import { isWritable, loadDatabases, profileConnections } from "../databases/databases";
 
 const btn = "h-[32px] inline-flex items-center gap-2 px-3 rounded-[7px] font-medium border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40";
 const primary = "h-[32px] inline-flex items-center gap-2 px-3 rounded-[7px] font-semibold bg-accent text-white hover:opacity-90 disabled:opacity-40";
@@ -12,7 +12,7 @@ export default function FakeDataTool() {
   const s = useApp((s) => s);
   const all = profileConnections(s);
   // Même règle que côté Rust : locale, sans SSH, hors lecture seule
-  const conns = useMemo(() => all.filter((c) => !c.readOnly && !c.ssh && (c.driver === "sqlite" || isLocal(c.host))), [all]);
+  const conns = useMemo(() => all.filter(isWritable), [all]);
   const [id, setId] = useState("");
   const conn = conns.find((c) => c.id === id);
   // Connexion sans base (« Toutes ») ou PostgreSQL : base ou schéma choisi ici ; null = celui de la connexion

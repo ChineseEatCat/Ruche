@@ -8,9 +8,10 @@ import {
 } from "../../lib/tauri";
 import ConnectionForm from "./ConnectionForm";
 import ResultTable, { type TableEdit } from "./ResultTable";
+import SchemaDiagram from "./SchemaDiagram";
 import InsertRow from "./InsertRow";
 import SqlEditor from "./SqlEditor";
-import { rememberTables, describe, DRIVERS, isLocal, newConnection, profileConnections, pushHistory, StatusDot } from "./databases";
+import { rememberTables, describe, DRIVERS, isWritable, newConnection, profileConnections, pushHistory, StatusDot } from "./databases";
 
 const btn =
   "h-[32px] inline-flex items-center gap-1.5 px-3 rounded-[7px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -70,12 +71,13 @@ function ConnectionList({ onEdit }: { onEdit: (c: DbConnection) => void }) {
 
 // ---------- Explorateur ----------
 
-type Tab = TableView | "sql";
+type Tab = TableView | "sql" | "schema";
 const TABS: { id: Tab; label: string }[] = [
   { id: "data", label: "Données" },
   { id: "structure", label: "Structure" },
   { id: "indexes", label: "Index" },
   { id: "sql", label: "SQL" },
+  { id: "schema", label: "Schéma" },
 ];
 
 function TablePanel({ c, schema, table, view }: { c: DbConnection; schema: string; table: string; view: TableView }) {
@@ -305,7 +307,7 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
 
   const test = () => dbTest(c.id).then((v) => toast(`Connexion réussie · ${v}`)).catch((e) => toast(`Connexion impossible : ${e}`));
   const dump = () => schema && dbDump(c.id, schema).then((p) => p && toast(`Dump enregistré : ${p}`)).catch((e) => toast(String(e)));
-  const writable = !c.readOnly && !c.ssh && (c.driver === "sqlite" || isLocal(c.host));
+  const writable = isWritable(c);
   const importSql = () =>
     schema &&
     dbImport(c.id, schema)
@@ -315,7 +317,8 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
         open(schema);
       })
       .catch((e) => toast(String(e)));
-  const active: Tab = table ? tab : "sql";
+  // SQL et Schéma : sans table choisie ; Schéma : il faut un schéma ouvert
+  const active: Tab = tab === "schema" ? (schema ? "schema" : "sql") : table ? tab : "sql";
 
   return (
     <div className="h-full flex flex-col gap-4">
@@ -391,7 +394,7 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
                         key={t.name}
                         onClick={() => {
                           setTable(t.name);
-                          if (tab === "sql") setTab("data");
+                          if (tab === "sql" || tab === "schema") setTab("data");
                         }}
                         className={`relative w-full h-[30px] flex items-center gap-2 pl-9 pr-2.5 text-left text-[13px] ${
                           t.name === table ? "bg-surface-2 text-text" : "text-text-2 hover:bg-hover"
@@ -413,7 +416,7 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
               {TABS.map((t) => (
                 <button
                   key={t.id}
-                  disabled={t.id !== "sql" && !table}
+                  disabled={t.id === "schema" ? !schema : t.id !== "sql" && !table}
                   onClick={() => setTab(t.id)}
                   className={`h-[30px] px-3 rounded-[7px] text-[13px] font-medium border disabled:opacity-40 ${
                     active === t.id ? "bg-surface-2 border-border text-text" : "border-transparent text-text-2 hover:text-text"
@@ -422,11 +425,20 @@ function Explorer({ c, initial, onEdit }: { c: DbConnection; initial?: { schema:
                   {t.label}
                 </button>
               ))}
-              {table && active !== "sql" && <span className="ml-2 text-[13px] text-text-3 truncate">{table}</span>}
+              {table && active !== "sql" && active !== "schema" && <span className="ml-2 text-[13px] text-text-3 truncate">{table}</span>}
             </div>
             <div className="flex-1 min-h-0">
               {active === "sql" ? (
                 <SqlPanel key={c.id} c={c} schema={schema} />
+              ) : active === "schema" ? (
+                <SchemaDiagram
+                  c={c}
+                  schema={schema!}
+                  onOpen={(t) => {
+                    setTable(t);
+                    setTab("data");
+                  }}
+                />
               ) : (
                 <TablePanel c={c} schema={schema!} table={table!} view={active} />
               )}

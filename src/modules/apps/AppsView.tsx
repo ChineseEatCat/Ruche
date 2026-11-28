@@ -1,8 +1,28 @@
 import { useMemo, useState } from "react";
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { SortableContext, rectSortingStrategy, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { LayoutGrid, Plus, RefreshCw, Search, Star } from "lucide-react";
 import { useApp } from "../../lib/store";
-import { addExe, favoriteIds, scanApps } from "./apps";
+import type { InstalledApp } from "../../lib/tauri";
+import { addExe, favoriteIds, moveFavorite, scanApps } from "./apps";
 import { AppCard } from "./AppCard";
+
+/** Favori déplaçable ; un simple clic lance toujours l'application (glisser à partir de 5 px). */
+function SortableApp({ app }: { app: InstalledApp }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: app.id });
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={isDragging ? "relative z-10 opacity-80" : undefined}
+      {...attributes}
+      {...listeners}
+    >
+      <AppCard app={app} favorite />
+    </div>
+  );
+}
 
 const norm = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 const tab = "h-[34px] flex items-center gap-2 px-3.5 rounded-[8px] border font-medium";
@@ -15,6 +35,9 @@ export default function AppsView() {
   const [mode, setMode] = useState<"favorites" | "all">(favIds.length ? "favorites" : "all");
   const [q, setQ] = useState("");
   const [scanning, setScanning] = useState(false);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const sortable = mode === "favorites" && !q.trim();
+  const onDragEnd = ({ active, over }: DragEndEvent) => over && moveFavorite(String(active.id), String(over.id));
 
   const list = useMemo(() => {
     const apps = s.installedApps ?? [];
@@ -77,6 +100,19 @@ export default function AppsView() {
               ? "Aucun favori dans ce profil. Clique sur l'étoile d'une application dans « Toutes »."
               : "Aucune application trouvée. Lance une analyse du menu Démarrer."}
         </p>
+      ) : sortable ? (
+        <>
+          <p className="-mt-2 mb-3 text-[13px] text-text-3">Glisse les cartes pour changer l'ordre des favoris (barre latérale, accueil, zone de notification).</p>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={list.map((a) => a.id)} strategy={rectSortingStrategy}>
+              <div className="grid gap-3.5 grid-cols-[repeat(auto-fill,minmax(170px,1fr))]">
+                {list.map((a) => (
+                  <SortableApp key={a.id} app={a} />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+        </>
       ) : (
         <div className="grid gap-3.5 grid-cols-[repeat(auto-fill,minmax(170px,1fr))]">
           {list.map((a) => (

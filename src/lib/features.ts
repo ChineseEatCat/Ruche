@@ -1,10 +1,10 @@
 /** Corbeille, verrouillage et fichiers déposés : appels Rust et logique partagée. */
 import { invoke } from "@tauri-apps/api/core";
-import { getState, setState, type AgendaEvent, type Category, type WebSpace } from "./store";
+import { getState, setState, type AgendaEvent, type Category, type Drive, type Linked, type WebSpace } from "./store";
 
 // ---------- Corbeille ----------
 
-export type TrashKind = "project" | "db" | "webspace" | "category" | "event";
+export type TrashKind = "project" | "db" | "webspace" | "category" | "event" | "account";
 export interface TrashItem {
   id: string;
   kind: TrashKind;
@@ -15,7 +15,7 @@ export interface TrashItem {
 }
 
 export const trashList = () => invoke<TrashItem[]>("trash_list");
-export const trashPut = (kind: "webspace" | "category" | "event", label: string, data: unknown) => invoke<void>("trash_put", { kind, label, data });
+export const trashPut = (kind: "webspace" | "category" | "event" | "account", label: string, data: unknown) => invoke<void>("trash_put", { kind, label, data });
 const trashRestore = (id: string) => invoke<TrashItem>("trash_restore", { id });
 export const trashDelete = (id?: string) => invoke<void>("trash_delete", { id: id ?? null });
 
@@ -32,6 +32,14 @@ export async function restore(id: string) {
       // Ses espaces y retournent s'ils sont toujours sans catégorie
       webSpaces: s.webSpaces.map((w) => (spaces.includes(w.id) && !w.category ? { ...w, category: category.id } : w)),
     }));
+  } else if (item.kind === "account") {
+    // Compte Mail, service de Chat ou drive
+    const { module, account } = item.data as { module: "mail" | "chat" | "drive"; account: Linked | Drive };
+    const key = ({ mail: "mailAccounts", chat: "chatServices", drive: "drives" } as const)[module];
+    setState((s) => {
+      const list = s[key] as (Linked | Drive)[];
+      return { [key]: list.some((x) => x.id === account.id) ? list : [...list, account] };
+    });
   } else if (item.kind === "event") {
     const e = item.data as AgendaEvent;
     setState((s) => ({ agendaEvents: s.agendaEvents.some((x) => x.id === e.id) ? s.agendaEvents : [...s.agendaEvents, e] }));

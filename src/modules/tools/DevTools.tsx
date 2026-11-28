@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Binary, Braces, DatabaseZap, HardDrive, Stethoscope, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
+import { Binary, Braces, Globe, DatabaseZap, HardDrive, Stethoscope, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
 import QrCode from "../../components/QrCode";
 import ColorTool from "./ColorTool";
 import FakeDataTool from "./FakeDataTool";
 import DoctorTool from "./DoctorTool";
 import CleanupTool from "./CleanupTool";
+import ApiTool from "./ApiTool";
 import { toast } from "../../lib/store";
 
 /** Outils de dev intégrés : tout est calculé dans l'app, rien n'est envoyé en ligne. */
@@ -282,6 +283,7 @@ const TOOLS: { id: string; name: string; icon: LucideIcon; view: () => ReactNode
   { id: "json", name: "JSON", icon: Braces, view: () => <JsonTool /> },
   { id: "base64", name: "Base64", icon: Binary, view: () => <EncodeTool key="b64" kind="base64" /> },
   { id: "url", name: "Encodage d'URL", icon: Link, view: () => <EncodeTool key="url" kind="url" /> },
+  { id: "api", name: "Testeur d'API", icon: Globe, view: () => <ApiTool /> },
   { id: "jwt", name: "JWT", icon: ShieldCheck, view: () => <JwtTool /> },
   { id: "regex", name: "Expressions régulières", icon: Regex, view: () => <RegexTool /> },
   { id: "hash", name: "Hash (SHA)", icon: Hash, view: () => <HashTool /> },

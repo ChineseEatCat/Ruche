@@ -31,6 +31,10 @@ export function useAppearance() {
     root.style.setProperty("--accent", ui.accent);
   }, [ui.theme, ui.accent]);
 
+  useEffect(() => {
+    root.dataset.density = ui.density;
+  }, [ui.density]);
+
   // Taille du texte : l'interface est en px, on zoome la webview (14 px = 100 %), comme Ctrl+molette
   useEffect(() => {
     getCurrentWebview()

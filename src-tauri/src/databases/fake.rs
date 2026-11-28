@@ -279,7 +279,7 @@ fn ascii(s: &str) -> String {
 }
 
 /// Date civile d'un timestamp Unix (UTC) : `2026-11-21 14:05:09`.
-fn datetime(ts: i64) -> String {
+pub(super) fn datetime(ts: i64) -> String {
     let (days, secs) = (ts.div_euclid(86_400), ts.rem_euclid(86_400));
     // Howard Hinnant, civil_from_days
     let z = days + 719_468;

@@ -5,7 +5,7 @@ import Badge from "../../components/Badge";
 import { forProfile, navigate, toast, useApp, type State } from "../../lib/store";
 import { badgeCounts } from "../notifications/badges";
 import type { ModuleDef } from "../registry";
-import { openSpaceDialog, removeCategory, removeSpace } from "./SpaceDialog";
+import { openSpaceDialog, removeAccount, removeCategory, removeSpace, type AccountModule } from "./SpaceDialog";
 
 const HINTS: Record<string, string> = {
   mail: "Choisis un compte. Il ne se charge qu'à l'ouverture.",
@@ -13,6 +13,8 @@ const HINTS: Record<string, string> = {
   drive: "Choisis un drive. Il ne se charge qu'à l'ouverture.",
   webspaces: "Choisis un espace. Il ne se charge qu'à l'ouverture.",
 };
+
+const ADD: Record<string, string> = { mail: "Ajouter un compte", chat: "Ajouter un service", drive: "Ajouter un drive" };
 
 /** Comptes / services / drives / espaces du module, dans le profil actif. */
 function items(s: State, module: string, category?: string): { id: string; name: string; url?: string; local?: boolean }[] {
@@ -40,12 +42,16 @@ export default function ModuleCards({ module, category }: { module: ModuleDef; c
   const icons = new Map((module.children?.(s) ?? []).map((c) => [c.id, c.icon]));
   const list = items(s, module.id, category);
   const cat = category ? s.categories.find((c) => c.id === category) : undefined;
-  const editable = module.id === "webspaces";
+  const spaces = module.id === "webspaces";
+  const account = (["mail", "chat", "drive"] as const).find((m) => m === module.id) as AccountModule | undefined;
+  const editable = spaces || !!account;
+  const edit = (id: string) => openSpaceDialog(account ? { kind: "account", module: account, edit: id } : { kind: "space", edit: id });
+  const remove = (id: string) => (account ? removeAccount(account, id) : removeSpace(id));
   const smallBtn = "w-[30px] h-[30px] flex-none rounded-[6px] grid place-items-center text-text-3 opacity-0 group-hover:opacity-100 hover:bg-hover hover:text-text";
   const btn = "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2";
 
   return (
-    <div className="h-full overflow-y-auto px-7 pt-6 pb-10">
+    <div className="h-full overflow-y-auto px-[var(--page-x)] pt-[var(--page-y)] pb-10">
       <div className="flex items-center gap-2">
         <h1 className="flex-1 text-[26px] font-bold tracking-[-0.02em]">{cat?.name ?? module.name}</h1>
         {cat && (
@@ -107,17 +113,17 @@ export default function ModuleCards({ module, category }: { module: ModuleDef; c
                       className={smallBtn}
                       onClick={(e) => {
                         e.stopPropagation();
-                        openSpaceDialog({ kind: "space", edit: x.id });
+                        edit(x.id);
                       }}
                     >
                       <Pencil size={14} />
                     </button>
                     <button
-                      title={confirm === x.id ? "Cliquer encore pour supprimer (avec ses sous-sites)" : "Supprimer"}
+                      title={confirm === x.id ? `Cliquer encore pour supprimer${spaces ? " (avec ses sous-sites)" : ""}` : "Supprimer"}
                       className={`${smallBtn} ${confirm === x.id ? "opacity-100 text-red hover:text-red" : ""}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (confirm === x.id) removeSpace(x.id);
+                        if (confirm === x.id) remove(x.id);
                         else setConfirm(x.id);
                       }}
                     >
@@ -140,7 +146,16 @@ export default function ModuleCards({ module, category }: { module: ModuleDef; c
               </div>
             );
           })}
-          {editable && (
+          {account && (
+            <button
+              onClick={() => openSpaceDialog({ kind: "account", module: account })}
+              className="h-[72px] flex items-center gap-3 px-3.5 rounded-[10px] border border-dashed border-border text-text-3 hover:text-text-2 hover:border-border-strong"
+            >
+              <Plus size={18} />
+              <span className="font-medium">{ADD[account]}</span>
+            </button>
+          )}
+          {spaces && (
             <>
               <button
                 onClick={() => openSpaceDialog({ kind: "space", category })}

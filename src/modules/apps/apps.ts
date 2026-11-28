@@ -51,6 +51,17 @@ export function syncTrayFavorites() {
   onStoreChange(send);
 }
 
+/** Glisser-déposer : le favori `id` prend la place de `target` (barre latérale, accueil et menu suivent). */
+export function moveFavorite(id: string, target: string) {
+  const s = getState();
+  const list = [...favoriteIds(s)];
+  const from = list.indexOf(id);
+  const to = list.indexOf(target);
+  if (from < 0 || to < 0 || from === to) return;
+  list.splice(to, 0, ...list.splice(from, 1));
+  setState({ favoriteApps: { ...s.favoriteApps, [s.activeProfile]: list } });
+}
+
 export function toggleFavorite(id: string, force?: boolean) {
   const s = getState();
   const current = favoriteIds(s);

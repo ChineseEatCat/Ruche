@@ -1,3 +1,4 @@
+mod api;
 mod tools;
 mod devmail;
 mod setup;
@@ -101,6 +102,7 @@ pub fn run() {
             databases::db_snapshot_delete,
             databases::db_snapshot_restore,
             databases::fake::db_fill_tables,
+            databases::relations::db_relations,
             databases::fake::db_fill,
             databases::db_create_database,
             setup::project_import_git,
@@ -122,6 +124,7 @@ pub fn run() {
             projects::project_open_at,
             precheck::project_precheck,
             presentation::project_http_check,
+            api::api_send,
             presentation::project_present,
             presentation::project_screenshots,
             devmail::devmail_status,

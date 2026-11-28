@@ -48,9 +48,9 @@ export const closeWebSpace = (id: string) => queued(() => invoke<void>("close_we
 export const closeWebSpaces = () => queued(() => invoke<void>("close_web_spaces"));
 export const mcdStart = () => invoke<string>("mcd_start");
 
-// ---------- Services (Apache, PHP, MySQL, MariaDB, PostgreSQL, MongoDB) ----------
+// ---------- Services (Apache, PHP, MySQL, MariaDB, PostgreSQL, MongoDB, Redis) ----------
 
-export type ServiceKind = "apache" | "php" | "mysql" | "mariadb" | "postgres" | "mongodb";
+export type ServiceKind = "apache" | "php" | "mysql" | "mariadb" | "postgres" | "mongodb" | "redis";
 
 export interface ServiceConfig {
   id: string;
@@ -58,7 +58,7 @@ export interface ServiceConfig {
   name: string;
   binary: string | null;
   port: number;
-  /** Dossier servi par PHP, ou dossier de données (PostgreSQL, MongoDB). */
+  /** Dossier servi par PHP, ou dossier de données (PostgreSQL, MongoDB, Redis). */
   dir: string | null;
 }
 
@@ -288,7 +288,7 @@ export const projectNode = (id: string) => invoke<NodeCheck>("project_node", { i
 
 // ---------- Databases (§6.13) ----------
 
-export type DbDriver = "mysql" | "postgres" | "sqlite";
+export type DbDriver = "mysql" | "postgres" | "sqlite" | "mssql";
 
 export interface DbConnection {
   id: string;
@@ -332,6 +332,24 @@ export const dbSchemas = (id: string) => invoke<string[]>("db_schemas", { id });
 export const dbTables = (id: string, schema: string) => invoke<{ name: string; view: boolean }[]>("db_tables", { id, schema });
 export const dbTable = (id: string, schema: string, table: string, view: TableView, page: number) =>
   invoke<QueryResult>("db_table", { id, schema, table, view, page });
+export interface ApiResponse {
+  status: number;
+  statusText: string;
+  headers: [string, string][];
+  body: string;
+  truncated: boolean;
+  elapsedMs: number;
+  size: number;
+}
+/** Testeur d'API : requête HTTP envoyée par le curl.exe de Windows (redirections non suivies, 30 s au plus). */
+export const apiSend = (call: { method: string; url: string; headers: [string, string][]; body: string | null }) => invoke<ApiResponse>("api_send", { call });
+
+export type DbRelations = {
+  tables: { name: string; columns: { name: string; kind: string; pk: boolean }[] }[];
+  links: { from: string; fromCol: string; to: string; toCol: string }[];
+};
+/** Tables du schéma et clés étrangères entre elles (schéma relationnel). */
+export const dbRelations = (id: string, schema: string) => invoke<DbRelations>("db_relations", { id, schema });
 /** Colonnes de la clé primaire (vide : vue ou table sans clé, non modifiable). */
 export const dbPrimaryKey = (id: string, schema: string, table: string) => invoke<string[]>("db_primary_key", { id, schema, table });
 /** Paires colonne / valeur (null = NULL). */
@@ -391,6 +409,8 @@ export interface DriveEntry {
   size: number;
   /** Secondes Unix. */
   modified: number;
+  /** OneDrive : en ligne uniquement, toujours conservé sur l'appareil, ou téléchargé. */
+  sync: "cloud" | "pinned" | "local" | null;
 }
 export const driveRoots = () => invoke<DriveRoot[]>("drive_roots");
 export const driveList = (rootId: string, path: string) => invoke<DriveEntry[]>("drive_list", { rootId, path });

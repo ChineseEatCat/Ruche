@@ -8,7 +8,7 @@ import { loadAgenda } from "../modules/agenda/agenda";
 import { loadApps, toggleFavorite } from "../modules/apps/apps";
 import { loadNotes } from "../modules/notes/notes";
 import { dbImport, dbSchemas, type Project } from "../lib/tauri";
-import { isLocal, profileConnections } from "../modules/databases/databases";
+import { isWritable, profileConnections } from "../modules/databases/databases";
 
 /** Ce que Ruche peut faire de chaque type de fichier déposé. */
 const ACTIONS: Record<DropItem["kind"], { action: string; label: string; icon: LucideIcon } | null> = {
@@ -30,7 +30,7 @@ export default function DropDialog() {
   const [skip, setSkip] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
   // Base cible des .sql : connexion locale hors lecture seule, puis base
-  const conns = profileConnections(useApp((s) => s)).filter((c) => !c.readOnly && !c.ssh && (c.driver === "sqlite" || isLocal(c.host)));
+  const conns = profileConnections(useApp((s) => s)).filter(isWritable);
   const [conn, setConn] = useState("");
   const [schemas, setSchemas] = useState<string[]>([]);
   const [schema, setSchema] = useState("");

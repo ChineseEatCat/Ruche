@@ -23,6 +23,7 @@ export const SERVICE_KINDS: Record<ServiceKind, string> = {
   mariadb: "MariaDB",
   postgres: "PostgreSQL",
   mongodb: "MongoDB",
+  redis: "Redis",
 };
 
 export async function loadServices() {

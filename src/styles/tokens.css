@@ -97,3 +97,17 @@
   --text-2: #a3acba;
   --text-3: #737d8c;
 }
+
+/* Densité (Paramètres > Apparence) : hauteur des lignes de la barre latérale et marges des pages */
+:root {
+  --row-h: 38px;
+  --section-gap: 18px;
+  --page-x: 28px;
+  --page-y: 24px;
+}
+:root[data-density="compact"] {
+  --row-h: 32px;
+  --section-gap: 12px;
+  --page-x: 20px;
+  --page-y: 16px;
+}

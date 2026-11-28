@@ -308,9 +308,18 @@ export function homeLayout(d: Data): LayoutItem[] {
 
 export const enabledModules = (d: Data) => modules.filter((m) => m.required || isModuleEnabled(d, m.id));
 
+/** Sections dans l'ordre choisi (Paramètres > Modules) ; une section absente du réglage garde sa place d'origine, à la suite. */
+export const orderedSections = (d: Data) => {
+  const rank = (id: string) => {
+    const i = d.ui.sectionOrder.indexOf(id);
+    return i < 0 ? d.ui.sectionOrder.length + sections.findIndex((s) => s.id === id) : i;
+  };
+  return [...sections].sort((a, b) => rank(a.id) - rank(b.id));
+};
+
 /** Barre latérale complète : sections non vides avec leurs entrées. */
 export const navSections = (d: Data) =>
-  sections
+  orderedSections(d)
     .map((s) => ({
       ...s,
       entries: enabledModules(d)

@@ -33,6 +33,10 @@ png = "0.18"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-native-tls", "mysql", "mysql-rsa", "postgres", "sqlite-bundled"] }
 portable-pty = "0.9"
 futures-util = { version = "0.3.34", default-features = false }
+# SQL Server (sqlx ne le gère plus) : client TDS en Rust, authentification Windows comprise
+tiberius = "0.12"
+tokio = { version = "1", default-features = false, features = ["net"] }
+tokio-util = { version = "0.7", default-features = false, features = ["compat"] }
 
 # Dev : compilation rapide de notre code, dépendances optimisées une seule fois
 [profile.dev]

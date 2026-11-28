@@ -1,10 +1,26 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
-  ArrowUp, ChevronRight, File, FileArchive, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, FolderOpen, RefreshCw, Search, X,
+  ArrowUp, ChevronRight, CircleCheck, Cloud, File, FileArchive, FileCode, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, FolderOpen, RefreshCw, Search, X,
 } from "lucide-react";
 import { toast } from "../../lib/store";
 import { driveList, driveOpen, driveReveal, driveSearch, type DriveEntry, type DriveRoot } from "../../lib/tauri";
 import { parentOf } from "../notes/notes";
+
+/** Statut OneDrive, avec les mêmes repères que l'Explorateur. */
+function SyncIcon({ sync }: { sync: DriveEntry["sync"] }) {
+  if (!sync) return null;
+  const [Icon, cls, label] =
+    sync === "cloud"
+      ? [Cloud, "text-text-3", "En ligne uniquement : téléchargé à l'ouverture"]
+      : sync === "pinned"
+        ? [CircleCheck, "text-bg fill-green", "Toujours conservé sur cet appareil"]
+        : [CircleCheck, "text-green", "Disponible sur cet appareil"];
+  return (
+    <span className="w-[18px] flex-none grid place-items-center" title={label} aria-label={label}>
+      <Icon size={14} className={cls} />
+    </span>
+  );
+}
 
 const toolBtn = "w-[30px] h-[30px] rounded-[6px] grid place-items-center text-text-2 hover:bg-hover hover:text-text disabled:opacity-40 disabled:pointer-events-none";
 
@@ -161,6 +177,7 @@ export default function LocalDriveView({ roots, extra }: { roots: DriveRoot[]; e
                 >
                   Afficher dans l'Explorateur
                 </button>
+                <SyncIcon sync={e.sync} />
                 <span className="w-[150px] flex-none text-right text-[12.5px] text-text-3">{date(e.modified)}</span>
                 <span className="w-[70px] flex-none text-right text-[12.5px] text-text-3">{e.dir ? "" : size(e.size)}</span>
               </div>

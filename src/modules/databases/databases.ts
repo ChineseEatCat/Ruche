@@ -9,6 +9,7 @@ export const DRIVERS: Record<DbDriver, { name: string; port: number }> = {
   mysql: { name: "MySQL / MariaDB", port: 3306 },
   postgres: { name: "PostgreSQL", port: 5432 },
   sqlite: { name: "SQLite", port: 0 },
+  mssql: { name: "SQL Server", port: 1433 },
 };
 
 export async function loadDatabases() {
@@ -70,6 +71,9 @@ export function indexTables(s: State) {
 }
 
 export const isLocal = (host: string) => ["localhost", "127.0.0.1", "::1"].includes(host.trim());
+
+/** Base qu'on peut écraser (instantané, import, données de test) : même règle que restorable() côté Rust. */
+export const isWritable = (c: DbConnection) => !c.readOnly && !c.ssh && c.driver !== "mssql" && (c.driver === "sqlite" || isLocal(c.host));
 
 /** `root@127.0.0.1:3306/ma_base`, ou le fichier SQLite. */
 export const describe = (c: DbConnection) =>

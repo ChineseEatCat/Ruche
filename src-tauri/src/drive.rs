@@ -75,9 +75,32 @@ pub struct Entry {
     size: u64,
     /// Secondes Unix.
     modified: u64,
+    /// OneDrive seulement : `cloud` (en ligne uniquement), `pinned` (toujours conservé sur l'appareil) ou `local`.
+    sync: Option<&'static str>,
 }
 
-fn entry(root: &Path, e: &fs::DirEntry) -> Option<Entry> {
+/// État d'un fichier OneDrive d'après ses attributs Windows (fichiers à la demande).
+// ponytail: pas d'état « en cours de synchronisation » ni d'erreur (API Cloud Files / propriétés du shell) ; à ajouter si utile
+fn sync_state(attrs: u32) -> &'static str {
+    const OFFLINE: u32 = 0x1000;
+    const RECALL_ON_OPEN: u32 = 0x4_0000;
+    const PINNED: u32 = 0x8_0000;
+    const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+    if attrs & PINNED != 0 {
+        "pinned"
+    } else if attrs & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0 {
+        "cloud"
+    } else {
+        "local"
+    }
+}
+
+/// Racine synchronisée par OneDrive (les autres n'ont pas d'attributs de fichiers à la demande).
+fn is_onedrive(root_id: &str) -> bool {
+    root_id.starts_with("onedrive")
+}
+
+fn entry(root: &Path, e: &fs::DirEntry, onedrive: bool) -> Option<Entry> {
     let name = e.file_name().to_string_lossy().to_string();
     if name.eq_ignore_ascii_case("desktop.ini") || name.starts_with('~') {
         return None;
@@ -85,7 +108,8 @@ fn entry(root: &Path, e: &fs::DirEntry) -> Option<Entry> {
     // Métadonnées locales : un fichier « à la demande » n'est pas téléchargé pour autant
     let meta = e.metadata().ok()?;
     let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    Some(Entry { name, path: rel_of(root, &e.path()), dir: meta.is_dir(), size: if meta.is_dir() { 0 } else { meta.len() }, modified })
+    let sync = onedrive.then(|| sync_state(std::os::windows::fs::MetadataExt::file_attributes(&meta)));
+    Some(Entry { name, path: rel_of(root, &e.path()), dir: meta.is_dir(), size: if meta.is_dir() { 0 } else { meta.len() }, modified, sync })
 }
 
 fn sort(list: &mut [Entry]) {
@@ -96,7 +120,8 @@ fn sort(list: &mut [Entry]) {
 pub fn drive_list(root_id: String, path: String) -> Result<Vec<Entry>, String> {
     let root = root(&root_id)?;
     let dir = inside(&root, &path)?;
-    let mut list: Vec<Entry> = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter_map(|e| entry(&root, &e)).collect();
+    let onedrive = is_onedrive(&root_id);
+    let mut list: Vec<Entry> = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter_map(|e| entry(&root, &e, onedrive)).collect();
     sort(&mut list);
     Ok(list)
 }
@@ -116,7 +141,7 @@ pub fn drive_search(root_id: String, text: String) -> Result<Vec<Entry>, String>
     while let Some((dir, depth)) = stack.pop() {
         for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
             visited += 1;
-            let Some(item) = entry(&root, &e) else { continue };
+            let Some(item) = entry(&root, &e, is_onedrive(&root_id)) else { continue };
             if item.dir && depth < 12 {
                 stack.push((e.path(), depth + 1));
             }
@@ -159,6 +184,15 @@ pub fn drive_reveal(app: AppHandle, root_id: String, path: String) -> Result<(),
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sync_states() {
+        // Normal, en ligne uniquement (OneDrive actuel, ancien), toujours conservé
+        assert_eq!(super::sync_state(0x20), "local");
+        assert_eq!(super::sync_state(0x40_0020), "cloud");
+        assert_eq!(super::sync_state(0x1000), "cloud");
+        assert_eq!(super::sync_state(0x8_0020), "pinned");
+    }
+
     /// Dossiers réels : `cargo test -- --ignored --nocapture real_roots`
     #[test]
     #[ignore]

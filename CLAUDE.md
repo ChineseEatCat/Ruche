@@ -336,7 +336,7 @@ Recherche dans les applications, les espaces web et les outils. Entrée ouvre ou
   - Pas de webview : **explorateur natif du dossier OneDrive local**.
   - Chemin lu dans les variables d'environnement `%OneDrive%`, ou `%OneDriveCommercial%` pour un compte école ou pro (s'il existe, afficher les deux).
   - Fonctions : navigation, ouverture d'un fichier avec l'application par défaut, recherche, « Afficher dans l'Explorateur ».
-  - Statut de synchronisation : à voir plus tard.
+  - Statut de synchronisation : par fichier, d'après les attributs Windows (en ligne uniquement, toujours conservé, sur l'appareil) ; pas d'état « en cours » ni d'erreur.
 - **Google Drive (secondaire)** : webview de `https://drive.google.com/`. Même risque de blocage de connexion que Gmail (6.7). Si Google Drive pour ordinateur est installé, proposer aussi son dossier local.
 
 ### 6.10 Notes (validé, détails à définir)
@@ -384,7 +384,7 @@ Relier un projet en quelques clics et tout ouvrir d'un coup.
 
 Voir et explorer les données de ses bases, locales ou distantes.
 
-- **Connexions** : MySQL / MariaDB, PostgreSQL, SQLite, et plus tard SQL Server.
+- **Connexions** : MySQL / MariaDB, PostgreSQL, SQLite, SQL Server (crate `tiberius` ; utilisateur vide = authentification Windows ; ni dump, ni instantané, ni import, ni données de test).
   - Champs : hôte, port, utilisateur, base.
   - **Tunnel SSH** optionnel pour les bases distantes.
 - **Mots de passe stockés dans le Gestionnaire d'identification Windows** (crate `keyring`), jamais en clair dans `store.json`.
@@ -392,7 +392,7 @@ Voir et explorer les données de ses bases, locales ou distantes.
 - **Éditeur SQL** : coloration syntaxique, exécution, résultats en tableau, historique des requêtes.
 - **Export** des résultats en CSV / JSON, et dump `.sql` d'une base.
 - **Mode lecture seule par connexion**, activé par défaut pour les connexions distantes. Demander confirmation avant `UPDATE` / `DELETE` / `DROP` sans `WHERE`.
-- Plus tard : schéma relationnel (MCD/MLD) généré automatiquement depuis les clés étrangères.
+- Fait : schéma relationnel (MCD/MLD) généré automatiquement depuis les clés étrangères.
 - Côté Rust : crate `sqlx`. Les requêtes s'exécutent côté Rust, jamais depuis le frontend directement.
 
 ### 6.14 Paramètres
@@ -661,6 +661,8 @@ Puis (22/11/2026) : HTTPS des adresses `.test` / `.local` (`vhosts.rs`) : autori
 
 Supabase (22/11/2026, `supabase.rs`) : carte dans la fiche des projets Node.js. CLI par `npx --yes supabase` (celui du projet s'il est en devDependency) dans le dossier du projet, avec son Node.js ; Docker Desktop requis (tube `docker_engine`). Initialiser (`init`), Démarrer / Arrêter, aussi démarré en arrière-plan par « Lancer le projet » ; état lu par `status -o json` (API, Studio, Mailpit, port Postgres), jamais dans les logs. « Écrire dans le .env » : URL de l'API et clé anon seulement (`NEXT_PUBLIC_…` / `VITE_…` dans `.env.local`, sinon `SUPABASE_URL` / `SUPABASE_ANON_KEY`), jamais la clé service_role. Connexion Databases vers le Postgres local, liée au projet. « Réinitialiser la base » (`db reset`, confirmation, instantané avant si une connexion existe) et « Nouvelle migration » (nom vérifié). Logs dans `supabase:<projet>`.
 
+Manques comblés (28/11/2026) : comptes Mail / Chat / Drive ajoutés, modifiés et supprimés dans l'interface (carte « Ajouter un compte », profils au choix, corbeille `account`) ; densité compacte / confortable (`data-density`, variables `--row-h`, `--section-gap`, `--page-x`, `--page-y`) ; ordre des sections de la barre latérale (`ui.sectionOrder`, Paramètres) ; glisser-déposer des favoris (vue Favoris sans recherche) ; service Redis (Laragon, ancien portage ou Memurai ; écoute sur 127.0.0.1, arrêt forcé) ; SQL Server dans Databases (`databases/mssql.rs`, chiffré, certificat auto-signé accepté seulement en local ou par SSH, lecture seule vérifiée par Ruche seulement) ; onglet « Schéma » dans l'explorateur (`databases/relations.rs`, tables par niveau, parentes à gauche) ; statut OneDrive par fichier (`drive.rs`) ; « Testeur d'API » dans Outils dev (`api.rs` : curl.exe de Windows, en-têtes et corps par fichiers temporaires, redirections non suivies ; historique de 30 et requêtes enregistrées par projet dans `store.json`, sans les valeurs des en-têtes sensibles ni les identifiants de l'adresse).
+
 Mises à jour (étape 7, faite le 20/11/2026) : le dépôt est privé, donc Ruche passe par l'API GitHub avec la connexion du module GitHub (compte avec accès au dépôt requis). `src-tauri/src/updater.rs` lit la dernière release, télécharge l'installeur et son `.sig`, vérifie la signature (minisign, clé publique dans le code) puis lance l'installeur en mode passif (`/P /UPDATE /R`). Vérification au démarrage (notification) et bouton dans Paramètres > Système. Clé privée : `%USERPROFILE%\.tauri\ruche.key` (hors dépôt, sans mot de passe, à sauvegarder : sans elle, plus aucune mise à jour possible). Pour publier : monter la version (package.json, Cargo.toml, tauri.conf.json), `npm run tauri build`, signer l'installeur avec `npx tauri signer sign -f <clé privée> -p "" <installeur>` (crée le `.sig`), tag `vX.Y.Z`, puis joindre `Ruche_X.Y.Z_x64-setup.exe` et son `.sig` à la release GitHub. La 0.2.0 utilisait encore le plugin updater (adresse publique) : elle se met à jour à la main.
 
 Plus tard (à définir) :
@@ -668,7 +670,6 @@ Plus tard (à définir) :
 - catégories ;
 - sous-sites Ynov ;
 - applications intégrées « pas encore décidées » ;
-- glisser-déposer des favoris ;
 - release et installeur.
 
 ---
@@ -715,7 +716,7 @@ Plus tard (à définir) :
   - **Intégré** : module « MCD / MLD » (section Développement). Ruche compile `dist/` si les sources ont changé, lance `npm run server` (port 8787, sert l'app et le partage) et l'affiche dans une webview `web/mcd`, sans accès aux commandes.
   - Projet : `A:\Prog\Outils\WinDesign\app` (« Merise Studio », Vite + React).
   - Commande : `npm run dev`, adresse `http://localhost:5173`. Le partage demande en plus `npm run server` (port 8787).
-- **Mini testeur d'API** *(à voir)* : requêtes HTTP (méthode, en-têtes, corps JSON), historique, collections par projet.
+- **Mini testeur d'API** *(fait, Outils dev)* : requêtes HTTP (méthode, en-têtes, corps JSON), historique, collections par projet.
 
 ### 11.4 Idées non retenues pour l'instant
 

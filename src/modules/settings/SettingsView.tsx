@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { Check, Search, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Search, Upload, X } from "lucide-react";
 import { ACCENTS, FONTS, FONT_SIZES, THEMES, type Theme } from "../../lib/appearance";
 import { deleteUserFile, saveUserFile, type UserFileKind } from "../../lib/files";
 import { getState, setState, setUI, setUser, toast, useApp } from "../../lib/store";
 import { AppLogo, Avatar } from "../../components/Identity";
-import { modules } from "../registry";
+import { modules, orderedSections } from "../registry";
 import { configure } from "../services/services";
 import { AddServiceCard, NodeCard, ServiceCard } from "../services/ServiceCards";
 import { configBackupInfo, configBundle, configLoad, configRestore, configSave, servicesDetect, servicesSetKeepRunning, systemGet, systemSet, updateCheck, updateInstall, type SystemSettings } from "../../lib/tauri";
@@ -205,6 +205,32 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h2 className="text-[11px] font-semibold uppercase tracking-[.06em] text-text-3 mb-2.5">{title}</h2>
       <div className="bg-surface border border-border rounded-[10px] divide-y divide-border">{children}</div>
     </section>
+  );
+}
+
+/** Ordre des sections de la barre latérale (commun à tous les profils). */
+function SectionOrder() {
+  const s = useApp((s) => s);
+  const list = orderedSections(s);
+  const move = (i: number, by: number) => {
+    const ids = list.map((x) => x.id);
+    [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
+    setUI({ sectionOrder: ids });
+  };
+  const arrow = "w-[30px] h-[30px] rounded-[6px] grid place-items-center text-text-2 hover:bg-hover hover:text-text disabled:opacity-30 disabled:pointer-events-none";
+  return (
+    <Section title="Barre latérale · ordre des sections">
+      {list.map((x, i) => (
+        <Row key={x.id} label={x.label}>
+          <button className={arrow} title="Monter" aria-label={`Monter ${x.label}`} disabled={i === 0} onClick={() => move(i, -1)}>
+            <ArrowUp size={15} />
+          </button>
+          <button className={arrow} title="Descendre" aria-label={`Descendre ${x.label}`} disabled={i === list.length - 1} onClick={() => move(i, 1)}>
+            <ArrowDown size={15} />
+          </button>
+        </Row>
+      ))}
+    </Section>
   );
 }
 
@@ -425,6 +451,16 @@ export default function SettingsView() {
             onChange={(fontSize) => setUI({ fontSize })}
           />
         </Row>
+        <Row label="Densité" hint="Compacte : lignes et marges resserrées, plus de contenu à l'écran.">
+          <Segmented
+            value={ui.density}
+            options={[
+              { value: "comfortable" as const, label: "Confortable" },
+              { value: "compact" as const, label: "Compacte" },
+            ]}
+            onChange={(density) => setUI({ density })}
+          />
+        </Row>
         <WindowSizeRow />
       </Section>
 
@@ -518,6 +554,8 @@ export default function SettingsView() {
           );
         })}
       </Section>
+
+      <SectionOrder />
 
       <Section title={`Modules · profil ${profileName}`}>
         {modules

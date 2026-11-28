@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Calendar, Database, FolderGit2, FolderOpen, Globe, RotateCcw, Trash2 } from "lucide-react";
+import { AtSign, Calendar, Database, FolderGit2, FolderOpen, Globe, RotateCcw, Trash2 } from "lucide-react";
 import { setState, toast, useApp } from "../../lib/store";
 import { LOCKABLE, lockSetPin, lockStatus, restore, trashDelete, trashList, type TrashItem, type TrashKind } from "../../lib/features";
 import { loadProjects } from "../projects/projects";
@@ -109,8 +109,8 @@ export function LockSection() {
 
 // ---------- Corbeille ----------
 
-const ICONS: Record<TrashKind, typeof Globe> = { project: FolderGit2, db: Database, webspace: Globe, category: FolderOpen, event: Calendar };
-const KINDS: Record<TrashKind, string> = { project: "Projet", db: "Connexion", webspace: "Espace web", category: "Catégorie", event: "Événement" };
+const ICONS: Record<TrashKind, typeof Globe> = { project: FolderGit2, db: Database, webspace: Globe, category: FolderOpen, event: Calendar, account: AtSign };
+const KINDS: Record<TrashKind, string> = { project: "Projet", db: "Connexion", webspace: "Espace web", category: "Catégorie", event: "Événement", account: "Compte" };
 
 export function TrashSection() {
   const [items, setItems] = useState<TrashItem[] | null>(null);

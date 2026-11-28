@@ -124,7 +124,12 @@ export default function ConnectionForm({ initial, onClose }: { initial: DbConnec
               </div>
 
               <span className={label}>Utilisateur</span>
-              <input className={input} value={c.user} onChange={(e) => set({ user: e.target.value })} />
+              <input
+                className={input}
+                value={c.user}
+                placeholder={c.driver === "mssql" ? "Vide : authentification Windows" : undefined}
+                onChange={(e) => set({ user: e.target.value })}
+              />
 
               <span className={label}>Mot de passe</span>
               <div className="flex flex-col gap-1.5 min-w-0">
@@ -150,7 +155,7 @@ export default function ConnectionForm({ initial, onClose }: { initial: DbConnec
               <input
                 className={input}
                 value={c.database ?? ""}
-                placeholder={c.driver === "postgres" ? "postgres" : "Toutes"}
+                placeholder={c.driver === "postgres" ? "postgres" : c.driver === "mssql" ? "Base par défaut du compte" : "Toutes"}
                 onChange={(e) => set({ database: e.target.value || null })}
               />
 

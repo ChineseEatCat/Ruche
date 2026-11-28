@@ -1,4 +1,4 @@
-//! Databases (§6.13) : connexions MySQL / MariaDB, PostgreSQL, SQLite, explorateur, éditeur SQL, export, dump.
+//! Databases (§6.13) : connexions MySQL / MariaDB, PostgreSQL, SQLite, SQL Server, explorateur, éditeur SQL, export, dump.
 //!
 //! Sécurité (§9) :
 //! - `databases.json` n'est écrit que par Rust ; les mots de passe vont dans le Gestionnaire d'identification
@@ -6,10 +6,13 @@
 //! - toutes les requêtes s'exécutent ici, jamais depuis le frontend ;
 //! - lecture seule par connexion (par défaut pour les bases distantes) : refus côté Ruche, et session en
 //!   lecture seule côté serveur ; confirmation avant DROP / TRUNCATE / UPDATE ou DELETE sans WHERE ;
-//! - TLS : mode « preferred » de sqlx (chiffré dès que le serveur le permet) ;
+//! - TLS : mode « preferred » de sqlx (chiffré dès que le serveur le permet) ; SQL Server : chiffré (mssql.rs) ;
+//! - SQL Server : lecture seule vérifiée par Ruche seulement (pas de session en lecture seule côté serveur) ;
 //! - fichiers (SQLite, clé SSH, export, dump) choisis dans les sélecteurs natifs.
 
 pub mod fake;
+mod mssql;
+pub mod relations;
 
 use std::collections::HashMap;
 use std::fs;
@@ -51,7 +54,7 @@ pub struct Ssh {
 pub struct Connection {
     pub id: String,
     pub name: String,
-    /// `mysql` (MySQL / MariaDB), `postgres` ou `sqlite`.
+    /// `mysql` (MySQL / MariaDB), `postgres`, `sqlite` ou `mssql` (SQL Server ; utilisateur vide : authentification Windows).
     pub driver: String,
     #[serde(default)]
     pub host: String,
@@ -87,6 +90,7 @@ enum Pool {
     My(MySqlPool),
     Pg(PgPool),
     Lite(SqlitePool),
+    Ms(mssql::Conn),
 }
 
 /// Tunnel SSH ouvert : processus ssh.exe (dans un Job : arrêté avec Ruche) et port local.
@@ -148,7 +152,7 @@ fn validate(c: &Connection) -> Result<(), String> {
                 return Err("fichier SQLite introuvable".into());
             }
         }
-        "mysql" | "postgres" => {
+        "mysql" | "postgres" | "mssql" => {
             if !valid_name(&c.host) {
                 return Err("hôte invalide".into());
             }
@@ -397,7 +401,7 @@ pub(crate) fn local_connection_on(app: &AppHandle, port: u16) -> Option<String> 
 /// Serveur local choisi pour installer un projet : la connexion, son mot de passe et `SELECT VERSION()`.
 pub(crate) async fn local_server(app: &AppHandle, id: &str) -> Result<(Connection, Option<String>, String), String> {
     let c = find(app, id)?;
-    if c.driver == "sqlite" || c.ssh.is_some() || !is_local(&c.host) {
+    if !matches!(c.driver.as_str(), "mysql" | "postgres") || c.ssh.is_some() || !is_local(&c.host) {
         return Err("choisis un serveur MySQL ou PostgreSQL local".into());
     }
     let password = if c.has_password { secrets::get(&secret_key(&c.id)) } else { None };
@@ -412,6 +416,9 @@ pub async fn db_create_database(app: AppHandle, id: String) -> Result<(), String
     let c = find(&app, &id)?;
     if c.driver == "sqlite" {
         return Ok(());
+    }
+    if c.driver == "mssql" {
+        return Err("création de base non gérée pour SQL Server".into());
     }
     if c.read_only || c.ssh.is_some() || !is_local(&c.host) {
         return Err("création de base réservée aux serveurs locaux, hors lecture seule".into());
@@ -580,6 +587,16 @@ async fn pool(app: &AppHandle, id: &str) -> Result<Pool, String> {
                 .map_err(err)?;
             Pool::Pg(p)
         }
+        "mssql" => {
+            let (host, port) = tauri::async_runtime::spawn_blocking({
+                let (app, c) = (app.clone(), c.clone());
+                move || endpoint(&app, &c)
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            // Certificat auto-signé accepté seulement en local ou au bout d'un tunnel SSH
+            Pool::Ms(mssql::connect(&host, port, &c.user, password.as_deref(), db.as_deref(), is_local(&c.host) || c.ssh.is_some()).await?)
+        }
         _ => {
             let o = SqliteConnectOptions::new().filename(c.file.as_deref().unwrap_or_default()).read_only(ro).create_if_missing(false);
             Pool::Lite(SqlitePoolOptions::new().max_connections(1).acquire_timeout(timeout).connect_with(o).await.map_err(err)?)
@@ -599,6 +616,7 @@ fn disconnect(app: &AppHandle, id: &str) {
                 Pool::My(p) => p.close().await,
                 Pool::Pg(p) => p.close().await,
                 Pool::Lite(p) => p.close().await,
+                Pool::Ms(_) => {}
             }
         });
     }
@@ -649,12 +667,20 @@ macro_rules! collect {
 }
 
 fn quote_ident(driver: &str, name: &str) -> String {
-    if driver == "mysql" { format!("`{}`", name.replace('`', "``")) } else { format!("\"{}\"", name.replace('"', "\"\"")) }
+    match driver {
+        "mysql" => format!("`{}`", name.replace('`', "``")),
+        "mssql" => format!("[{}]", name.replace(']', "]]")),
+        _ => format!("\"{}\"", name.replace('"', "\"\"")),
+    }
 }
 
 fn lit(driver: &str, s: &str) -> String {
     let s = s.replace('\'', "''");
-    if driver == "mysql" { format!("'{}'", s.replace('\\', "\\\\")) } else { format!("'{s}'") }
+    match driver {
+        "mysql" => format!("'{}'", s.replace('\\', "\\\\")),
+        "mssql" => format!("N'{s}'"),
+        _ => format!("'{s}'"),
+    }
 }
 
 /// Exécute `sql` (dans `schema` si donné : USE / search_path) et renvoie au plus `max` lignes.
@@ -679,6 +705,11 @@ async fn run(app: &AppHandle, id: &str, schema: Option<&str>, sql: String, max: 
         Pool::Lite(p) => {
             let mut conn = p.acquire().await.map_err(err)?;
             collect!(&mut *conn, sql, max)
+        }
+        // SQL Server : schéma ignoré (pas de schéma par défaut par session), les noms se qualifient en SQL
+        Pool::Ms(conn) => {
+            let read = statements(&sql).iter().all(|s| is_read(s));
+            mssql::run(&conn, sql, max, read).await?
         }
     };
     out.elapsed_ms = start.elapsed().as_millis() as u64;
@@ -780,6 +811,7 @@ pub async fn db_test(app: AppHandle, id: String) -> Result<String, String> {
     let sql = match c.driver.as_str() {
         "mysql" => "SELECT VERSION()",
         "postgres" => "SHOW server_version",
+        "mssql" => "SELECT @@VERSION",
         _ => "SELECT 'SQLite ' || sqlite_version()",
     };
     let r = run(&app, &id, None, sql.into(), 1).await.inspect_err(|_| disconnect(&app, &id))?;
@@ -801,6 +833,8 @@ pub async fn db_schemas(app: AppHandle, id: String) -> Result<Vec<String>, Strin
     let sql = match c.driver.as_str() {
         "mysql" => "SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('information_schema', 'performance_schema', 'sys', 'mysql') ORDER BY 1",
         "postgres" => "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg\\_%' AND schema_name <> 'information_schema' ORDER BY 1",
+        // Schémas créés (dbo compris), sans ceux du système et des rôles fixes
+        "mssql" => "SELECT name FROM sys.schemas WHERE schema_id < 16384 AND name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest') ORDER BY 1",
         _ => return Ok(vec!["main".into()]),
     };
     let r = run(&app, &id, None, sql.into(), 10_000).await?;
@@ -819,7 +853,7 @@ pub async fn db_tables(app: AppHandle, id: String, schema: String) -> Result<Vec
     let d = c.driver.as_str();
     let sql = match d {
         "mysql" => format!("SELECT TABLE_NAME, TABLE_TYPE FROM information_schema.TABLES WHERE TABLE_SCHEMA = {} ORDER BY 1", lit(d, &schema)),
-        "postgres" => format!("SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = {} ORDER BY 1", lit(d, &schema)),
+        "postgres" | "mssql" => format!("SELECT table_name, table_type FROM information_schema.tables WHERE table_schema = {} ORDER BY 1", lit(d, &schema)),
         _ => "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY 1".into(),
     };
     let r = run(&app, &id, None, sql, 100_000).await?;
@@ -845,7 +879,14 @@ pub async fn db_table(app: AppHandle, id: String, schema: String, table: String,
             // Tri par clé primaire : sans lui, PostgreSQL déplace une ligne modifiée vers une autre page
             let pk = db_primary_key(app.clone(), id.clone(), schema.clone(), table.clone()).await.unwrap_or_default();
             let order = if pk.is_empty() { String::new() } else { format!(" ORDER BY {}", pk.iter().map(|c| quote_ident(d, c)).collect::<Vec<_>>().join(", ")) };
-            let mut r = run(&app, &id, None, format!("SELECT * FROM {target}{order} LIMIT {} OFFSET {}", PAGE + 1, page * PAGE), PAGE + 1).await?;
+            let sql = if d == "mssql" {
+                // OFFSET … FETCH exige un ORDER BY
+                let order = if order.is_empty() { " ORDER BY (SELECT NULL)".into() } else { order };
+                format!("SELECT * FROM {target}{order} OFFSET {} ROWS FETCH NEXT {} ROWS ONLY", page * PAGE, PAGE + 1)
+            } else {
+                format!("SELECT * FROM {target}{order} LIMIT {} OFFSET {}", PAGE + 1, page * PAGE)
+            };
+            let mut r = run(&app, &id, None, sql, PAGE + 1).await?;
             r.truncated = r.rows.len() > PAGE;
             r.rows.truncate(PAGE);
             return Ok(r);
@@ -864,6 +905,17 @@ pub async fn db_table(app: AppHandle, id: String, schema: String, table: String,
             ),
             &["Colonne", "Type", "Null", "Défaut", "Clé"],
         ),
+        ("structure", "mssql") => (
+            format!(
+                "SELECT c.COLUMN_NAME, c.DATA_TYPE + COALESCE('(' + CASE c.CHARACTER_MAXIMUM_LENGTH WHEN -1 THEN 'max' ELSE CAST(c.CHARACTER_MAXIMUM_LENGTH AS varchar(10)) END + ')', ''), \
+                 c.IS_NULLABLE, c.COLUMN_DEFAULT, \
+                 (SELECT STRING_AGG(tc.CONSTRAINT_TYPE, ', ') FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE k \
+                  JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc ON tc.CONSTRAINT_NAME = k.CONSTRAINT_NAME AND tc.TABLE_SCHEMA = k.TABLE_SCHEMA \
+                  WHERE k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME) \
+                 FROM INFORMATION_SCHEMA.COLUMNS c WHERE c.TABLE_SCHEMA = {s} AND c.TABLE_NAME = {t} ORDER BY c.ORDINAL_POSITION"
+            ),
+            &["Colonne", "Type", "Null", "Défaut", "Clé"],
+        ),
         ("structure", _) => (
             format!("SELECT name, type, CASE \"notnull\" WHEN 1 THEN 'NO' ELSE 'YES' END, dflt_value, CASE WHEN pk > 0 THEN 'PRI' ELSE '' END FROM pragma_table_info({t})"),
             &["Colonne", "Type", "Null", "Défaut", "Clé"],
@@ -878,6 +930,16 @@ pub async fn db_table(app: AppHandle, id: String, schema: String, table: String,
         ("indexes", "postgres") => (
             format!("SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = {s} AND tablename = {t} ORDER BY 1"),
             &["Index", "Définition"],
+        ),
+        ("indexes", "mssql") => (
+            format!(
+                "SELECT i.name, STRING_AGG(col.name, ', ') WITHIN GROUP (ORDER BY ic.key_ordinal), CASE i.is_unique WHEN 1 THEN 'oui' ELSE 'non' END \
+                 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id \
+                 JOIN sys.columns col ON col.object_id = ic.object_id AND col.column_id = ic.column_id \
+                 WHERE i.object_id = OBJECT_ID({}) AND i.name IS NOT NULL GROUP BY i.name, i.is_unique ORDER BY 1",
+                lit(d, &target(d, &schema, &table))
+            ),
+            &["Index", "Colonnes", "Unique"],
         ),
         ("indexes", _) => (format!("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = {t} ORDER BY 1"), &["Index", "Définition"]),
         _ => return Err("vue inconnue".into()),
@@ -909,6 +971,13 @@ pub async fn db_primary_key(app: AppHandle, id: String, schema: String, table: S
             "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) \
              WHERE i.indrelid = {}::regclass AND i.indisprimary ORDER BY array_position(i.indkey, a.attnum)",
             lit(d, &target(d, &schema, &table))
+        ),
+        "mssql" => format!(
+            "SELECT k.COLUMN_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE k \
+             ON k.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND k.TABLE_SCHEMA = tc.TABLE_SCHEMA \
+             WHERE tc.CONSTRAINT_TYPE = 'PRIMARY KEY' AND tc.TABLE_SCHEMA = {} AND tc.TABLE_NAME = {} ORDER BY k.ORDINAL_POSITION",
+            lit(d, &schema),
+            lit(d, &table)
         ),
         _ => format!("SELECT name FROM pragma_table_info({}) WHERE pk > 0 ORDER BY pk", lit(d, &table)),
     };
@@ -1057,6 +1126,9 @@ pub async fn db_dump(app: AppHandle, id: String, schema: String) -> Result<Optio
 pub(crate) async fn dump_to(app: &AppHandle, id: &str, schema: Option<&str>, path: &Path, whole: bool) -> Result<(), String> {
     let c = find(app, id)?;
     let d = c.driver.clone();
+    if d == "mssql" {
+        return Err("dump non géré pour SQL Server : utilise SQL Server Management Studio".into());
+    }
     if d == "sqlite" {
         let text = sqlite_dump(app, id).await?;
         return fs::write(path, text).map_err(|e| e.to_string());
@@ -1185,8 +1257,9 @@ pub fn db_snapshot_delete(app: AppHandle, id: String, name: String) -> Result<()
 }
 
 /// Bases qu'on peut écraser : locales, sans tunnel SSH, hors lecture seule.
+// SQL Server : ni dump ni client en ligne de commande gérés, donc ni instantané, ni restauration, ni import
 fn restorable(c: &Connection) -> bool {
-    !c.read_only && c.ssh.is_none() && (c.driver == "sqlite" || is_local(&c.host))
+    !c.read_only && c.ssh.is_none() && c.driver != "mssql" && (c.driver == "sqlite" || is_local(&c.host))
 }
 
 /// Remet la base dans l'état de l'instantané. L'état actuel est d'abord sauvegardé dans un nouvel instantané.
@@ -1379,6 +1452,8 @@ mod tests {
         assert!(!valid_name("-oProxyCommand=calc") && !valid_name("a b") && !valid_name(""));
         assert_eq!(quote_ident("mysql", "a`b"), "`a``b`");
         assert_eq!(lit("mysql", r"o'\x"), r"'o''\\x'");
+        assert_eq!(quote_ident("mssql", "a]b"), "[a]]b]");
+        assert_eq!(lit("mssql", r"o'\x"), r"N'o''\x'");
     }
 
     /// Base SQLite réelle : tables, structure, données, dump.

@@ -126,3 +126,14 @@ button, a, input, select, textarea, [role="switch"] {
 :root[data-theme="mist"] .bg-sidebar {
   backdrop-filter: blur(22px) saturate(1.4);
 }
+
+/* Densité compacte : resserre les espacements courants des vues, sans toucher chaque composant.
+   Hors couche Tailwind, donc prioritaire sur ses classes. */
+:root[data-density="compact"] .gap-5 { gap: 0.875rem; }
+:root[data-density="compact"] .gap-4 { gap: 0.75rem; }
+:root[data-density="compact"] .py-4 { padding-block: 0.625rem; }
+:root[data-density="compact"] .py-3 { padding-block: 0.5rem; }
+:root[data-density="compact"] .py-2\.5 { padding-block: 0.375rem; }
+:root[data-density="compact"] .p-5 { padding: 0.875rem; }
+:root[data-density="compact"] .min-h-\[64px\] { min-height: 52px; }
+:root[data-density="compact"] .h-\[72px\] { height: 60px; }

@@ -82,6 +82,10 @@ export interface UI {
   customFont: string | null;
   /** Profil de taille de fenêtre (lib/window.ts) : "auto", "max", un écran type, ou null (1280 × 800). */
   windowProfile: string | null;
+  /** Espacements : confortable (maquette) ou compact. */
+  density: "comfortable" | "compact";
+  /** Ordre des sections de la barre latérale (ids) ; absentes = à la suite, dans l'ordre d'origine. */
+  sectionOrder: string[];
 }
 
 export type WidgetSize = "small" | "medium" | "large";
@@ -139,6 +143,21 @@ export interface Data {
   offers: Record<string, Offer>;
   /** Boîte mail de dev : serveur SMTP local démarré avec Ruche. */
   devMail: boolean;
+  /** Testeur d'API : requêtes enregistrées (rangées par projet, sinon « Sans projet »). */
+  apiRequests: ApiRequest[];
+  /** Testeur d'API : dernières requêtes envoyées (les plus récentes d'abord). */
+  apiHistory: ApiRequest[];
+}
+
+/** Requête du testeur d'API. Les valeurs des en-têtes sensibles (Authorization, jetons…) ne sont jamais enregistrées (§9). */
+export interface ApiRequest {
+  id: string;
+  name: string;
+  method: string;
+  url: string;
+  headers: [string, string][];
+  body: string;
+  projectId: string | null;
 }
 
 export interface Offer {
@@ -179,6 +198,8 @@ export const defaults: Data = {
     appLogo: null,
     customFont: null,
     windowProfile: null,
+    density: "comfortable",
+    sectionOrder: [],
   },
   modules: {},
   activeProfile: "ecole",
@@ -216,6 +237,8 @@ export const defaults: Data = {
   closeCheck: true,
   devMail: false,
   offers: {},
+  apiRequests: [],
+  apiHistory: [],
 };
 
 // ---------- État en mémoire ----------

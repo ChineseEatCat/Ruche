@@ -42,11 +42,11 @@ export default function Sidebar() {
             if (e.view) navigate(e.view);
             if (e.children?.length && !isOpen) toggle(e.key, depth);
           }}
-          className={`group relative h-[38px] flex items-center gap-3 px-2.5 rounded-[7px] cursor-pointer font-medium text-[14.5px]
+          className={`group relative h-[var(--row-h)] flex items-center gap-3 px-2.5 rounded-[7px] cursor-pointer font-medium text-[14.5px]
             ${active ? "bg-surface-2" : "hover:bg-hover"} ${e.dim ? "text-text-3 hover:text-text-2" : "text-text"}`}
           style={depth && !collapsed ? { paddingLeft: 10 + depth * 20 } : undefined}
         >
-          {active && <span className="absolute -left-2.5 top-[9px] bottom-[9px] w-[3px] rounded-r-[3px] bg-accent" />}
+          {active && <span className="absolute -left-2.5 top-1/4 bottom-1/4 w-[3px] rounded-r-[3px] bg-accent" />}
           <Icon size={depth ? 16 : 18} className="flex-none" />
           {!collapsed && (
             <>
@@ -111,7 +111,7 @@ export default function Sidebar() {
             {collapsed ? (
               <div className="h-px bg-border mx-2 my-3" />
             ) : (
-              <div className="px-2.5 pt-[18px] pb-1.5 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">{sec.label}</div>
+              <div className="px-2.5 pt-[var(--section-gap)] pb-1.5 text-[11px] font-semibold uppercase tracking-[.06em] text-text-3">{sec.label}</div>
             )}
             {sec.entries.map((e) => (
               item(e)

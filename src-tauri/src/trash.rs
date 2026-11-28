@@ -12,7 +12,7 @@ use tauri::{AppHandle, Manager};
 
 const DAYS: u64 = 30;
 /// Éléments gérés par l'interface (store.json) : elle les remet elle-même en place.
-const UI_KINDS: [&str; 3] = ["webspace", "category", "event"];
+const UI_KINDS: [&str; 4] = ["webspace", "category", "event", "account"];
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Item {
@@ -67,7 +67,7 @@ pub fn trash_list(app: AppHandle) -> Result<Vec<Item>, String> {
     Ok(keep)
 }
 
-/// Élément supprimé dans l'interface (espace web, catégorie, événement).
+/// Élément supprimé dans l'interface (espace web, catégorie, événement, compte Mail / Chat / Drive).
 #[tauri::command(async)]
 pub fn trash_put(app: AppHandle, kind: String, label: String, data: Value) -> Result<(), String> {
     if !UI_KINDS.contains(&kind.as_str()) {

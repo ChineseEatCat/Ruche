@@ -9,7 +9,7 @@ import {
 } from "./projects";
 import { NODE_SOURCES } from "../services/ServiceCards";
 import { loadLogs } from "../services/services";
-import { profileConnections } from "../databases/databases";
+import { DRIVERS, profileConnections } from "../databases/databases";
 import { openTerminal as openTerminalTab } from "../terminal/terminals";
 import EnvCard from "./EnvCard";
 import { endWork, loadProjects } from "./projects";
@@ -72,7 +72,7 @@ function EnvDbCard({ p }: { p: Project }) {
       <div className="flex-1 min-w-0">
         <div className="font-medium">Base trouvée dans le .env</div>
         <div className="text-[12.5px] text-text-3 truncate" title={where ?? ""}>
-          {c.driver === "mysql" ? "MySQL / MariaDB" : c.driver === "postgres" ? "PostgreSQL" : "SQLite"} · {where}
+          {DRIVERS[c.driver].name} · {where}
           {c.hasPassword && " · mot de passe rangé dans le Gestionnaire d'identification"}
           {c.readOnly && " · lecture seule (distante)"}
         </div>

@@ -57,7 +57,7 @@ export default function App() {
       <Sidebar />
       <main className="flex-1 flex flex-col min-w-0">
         <TitleBar />
-        <div className={`flex-1 min-h-0 ${module.fullBleed ? "" : "overflow-y-auto px-7 pt-6 pb-10"}`}>
+        <div className={`flex-1 min-h-0 ${module.fullBleed ? "" : "overflow-y-auto px-[var(--page-x)] pt-[var(--page-y)] pb-10"}`}>
           {/* Nouvelle clé à chaque vue : l'animation d'entrée rejoue */}
           <div key={`${module.id}/${s.view.sub ?? ""}`} className={`${module.fullBleed || module.fit ? "h-full" : "min-h-full"} ${module.fullBleed ? "anim-fade" : "anim-view"}`}>
             {isLocked(s, module.id) ? <LockScreen name={module.name} /> : <View module={module} sub={s.view.sub} />}

@@ -39,6 +39,7 @@ const DIR_LABEL: Partial<Record<ServiceKind, [string, string]>> = {
   php: ["Dossier servi", "Non choisi"],
   postgres: ["Données", "Non choisi (dossier créé avec initdb)"],
   mongodb: ["Données", "Par défaut : dossier de Ruche"],
+  redis: ["Données", "Par défaut : dossier de Ruche"],
 };
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -263,6 +264,10 @@ export function ServiceCard({ svc }: { svc: ServiceConfig }) {
               </button>
             </div>
           </div>
+        ) : svc.kind === "redis" ? (
+          <span className="text-[13px] text-text-3">
+            Pas de version Windows officielle de Redis : installe Memurai (gratuit pour le dev) ou utilise celui de Laragon, puis choisis son programme.
+          </span>
         ) : (
           <DownloadPanel
             kind={svc.kind}

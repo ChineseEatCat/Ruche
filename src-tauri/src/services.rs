@@ -50,6 +50,7 @@ const KINDS: &[(&str, &str, u16)] = &[
     ("mariadb", "MariaDB", 3307),
     ("postgres", "PostgreSQL", 5432),
     ("mongodb", "MongoDB", 27017),
+    ("redis", "Redis", 6379),
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -152,6 +153,8 @@ fn patterns(kind: &str) -> (&'static [&'static str], &'static [&'static str]) {
         ),
         "postgres" => (&[r"bin\postgresql\*\bin\postgres.exe"], &[r"PostgreSQL\*\bin\postgres.exe"]),
         "mongodb" => (&[r"bin\mongodb\*\bin\mongod.exe"], &[r"MongoDB\Server\*\bin\mongod.exe"]),
+        // Pas de version Windows officielle : celle de Laragon, l'ancien portage (Redis) ou Memurai (compatible)
+        "redis" => (&[r"bin\redis\*\redis-server.exe"], &[r"Redis\redis-server.exe", r"Memurai\memurai.exe"]),
         _ => (&[], &[]),
     }
 }
@@ -249,6 +252,7 @@ fn valid_binary_name(kind: &str, file: &str) -> bool {
         "mysql" | "mariadb" => f == "mysqld.exe" || f == "mariadbd.exe",
         "postgres" => f == "postgres.exe",
         "mongodb" => f == "mongod.exe",
+        "redis" => f == "redis-server.exe" || f == "memurai.exe",
         _ => false,
     }
 }
@@ -1146,6 +1150,12 @@ fn command_for(svc: &ServiceConfig, binary: &Path) -> Result<Command, String> {
             fs::create_dir_all(&data).map_err(|e| e.to_string())?;
             cmd.arg("--dbpath").arg(&data).arg("--port").arg(svc.port.to_string()).arg("--bind_ip").arg("127.0.0.1").current_dir(dir);
         }
+        "redis" => {
+            // Instantané dump.rdb dans le dossier choisi, sinon dans celui de Ruche ; écoute en local seulement
+            let data = svc.dir.as_deref().map(PathBuf::from).unwrap_or_else(|| ruche_services().join(r"redis\data"));
+            fs::create_dir_all(&data).map_err(|e| e.to_string())?;
+            cmd.arg("--port").arg(svc.port.to_string()).arg("--bind").arg("127.0.0.1").arg("--dir").arg(&data).current_dir(dir);
+        }
         _ => return Err("type de service inconnu".into()),
     }
     Ok(cmd)
@@ -1264,8 +1274,9 @@ pub(crate) fn stop(app: &AppHandle, id: &str) {
         Some("apache") => win::signal_event(&format!("ap{pid}_shutdown")),
         Some("mysql" | "mariadb") => win::signal_event(&format!("MySQLShutdown{pid}")),
         Some("postgres") => win::pg_fast_shutdown(pid),
-        // php -S : rien à sauvegarder. MongoDB : pas de signal possible sans console.
-        // ponytail: arrêt forcé de mongod, son journal rattrape au démarrage suivant
+        // php -S : rien à sauvegarder. MongoDB, Redis : pas de signal possible sans console.
+        // ponytail: arrêt forcé de mongod (son journal rattrape au démarrage suivant) et de Redis (perd ce qui a
+        // changé depuis son dernier instantané dump.rdb) ; envoyer SHUTDOWN par son port si ça gêne
         _ => false,
     };
     let start = Instant::now();
