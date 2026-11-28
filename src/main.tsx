@@ -6,6 +6,7 @@ import "@fontsource/inter/600.css";
 import "@fontsource/inter/700.css";
 import "./styles/index.css";
 import App from "./App";
+import ErrorBoundary, { reportError } from "./components/ErrorBoundary";
 import { initStore } from "./lib/store";
 import { notify } from "./modules/notifications/bus";
 import { loadApps, syncTrayFavorites } from "./modules/apps/apps";
@@ -23,6 +24,10 @@ import { watchLock } from "./lib/features";
 
 // Dev : window.notify({ module: "mail", source: "outlook-ecole", title: "Test" }) pour tester les badges
 if (import.meta.env.DEV) Object.assign(window, { notify });
+
+// Erreurs hors affichage (code d'un événement, promesse rejetée sans .catch) : notées dans le journal
+addEventListener("error", (e) => reportError(String(e.error?.stack ?? e.message)));
+addEventListener("unhandledrejection", (e) => reportError(`Promesse rejetée : ${e.reason?.stack ?? e.reason}`));
 
 // Charge store.json avant le premier rendu (évite un flash du profil par défaut)
 initStore()
@@ -44,7 +49,9 @@ initStore()
 watchLock();
     ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
       <React.StrictMode>
-        <App />
+        <ErrorBoundary retry={() => location.reload()}>
+          <App />
+        </ErrorBoundary>
       </React.StrictMode>,
     );
   });

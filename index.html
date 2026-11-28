@@ -7,6 +7,18 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Erreur avant le premier affichage (un import qui plante) : un message plutôt qu'un écran noir
+      addEventListener("error", (e) => {
+        const root = document.getElementById("root");
+        if (!root || root.childElementCount) return;
+        const text = String((e.error && e.error.stack) || e.message);
+        root.innerHTML =
+          '<div style="height:100%;padding:32px;background:#0a0a0b;color:#ededef;font:14px Segoe UI,sans-serif"><b>Ruche n'a pas pu démarrer.</b> L'erreur est notée dans logs/interface.log du dossier de données.<pre style="white-space:pre-wrap;color:#a1a1a8;user-select:text"></pre></div>';
+        root.querySelector("pre").textContent = text;
+        window.__TAURI_INTERNALS__?.invoke("ui_error_log", { text: new Date().toISOString() + " " + text }).catch(() => {});
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

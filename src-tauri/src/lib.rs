@@ -84,6 +84,7 @@ pub fn run() {
             terminal::term_resize,
             terminal::term_close,
             system::system_get,
+            system::ui_error_log,
             system::system_set,
             system::app_quit,
             system::quit_cancel,

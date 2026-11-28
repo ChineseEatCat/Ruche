@@ -299,3 +299,20 @@ pub fn tray_set_favorites(app: AppHandle, items: Vec<(String, String)>) {
 pub fn app_quit(app: AppHandle) {
     app.exit(0);
 }
+
+/// Erreur de l'interface (page qui plante, promesse rejetée sans traitement) : ajoutée à `logs/interface.log`.
+/// Au-delà de 1 Mo, l'ancien journal devient `interface.old.log`.
+#[tauri::command]
+pub fn ui_error_log(app: AppHandle, text: String) -> Result<(), String> {
+    use std::io::Write;
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("logs");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log = dir.join("interface.log");
+    if fs::metadata(&log).is_ok_and(|m| m.len() > 1_000_000) {
+        let _ = fs::rename(&log, dir.join("interface.old.log"));
+    }
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(&log).map_err(|e| e.to_string())?;
+    // Taille bornée : une boucle d'erreurs ne remplit pas le disque
+    writeln!(f, "{}
+", text.chars().take(20_000).collect::<String>()).map_err(|e| e.to_string())
+}

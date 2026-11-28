@@ -21,6 +21,7 @@ import DropDialog from "./components/DropDialog";
 import QuitDialog from "./components/QuitDialog";
 import LockScreen from "./components/LockScreen";
 import Welcome from "./components/Welcome";
+import ErrorBoundary from "./components/ErrorBoundary";
 import { isLocked } from "./lib/features";
 
 export default function App() {
@@ -64,9 +65,11 @@ export default function App() {
             {isLocked(s, module.id) ? (
               <LockScreen name={module.name} />
             ) : (
-              <Suspense fallback={null}>
-                <View module={module} sub={s.view.sub} />
-              </Suspense>
+              <ErrorBoundary>
+                <Suspense fallback={null}>
+                  <View module={module} sub={s.view.sub} />
+                </Suspense>
+              </ErrorBoundary>
             )}
           </div>
         </div>
