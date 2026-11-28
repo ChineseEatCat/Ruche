@@ -574,6 +574,24 @@ export const qrCode = (text: string) => invoke<{ size: number; dark: boolean[] }
 export const updateCheck = () => invoke<{ version: string; notes: string | null } | null>("update_check");
 export const updateInstall = () => invoke<void>("update_install");
 export const systemGet = () => invoke<SystemSettings>("system_get");
+// ---------- Déploiement ----------
+
+export interface DeployTarget {
+  protocol: "sftp" | "ftps";
+  host: string;
+  port: number;
+  user: string;
+  remoteDir: string;
+  key: string | null;
+  vendor: boolean;
+}
+export const deployGet = (id: string) => invoke<(DeployTarget & { hasPassword: boolean }) | null>("deploy_get", { id });
+/** `password` : null = inchangé, "" = retiré. */
+export const deploySet = (id: string, target: DeployTarget, password: string | null) => invoke<void>("deploy_set", { id, target, password });
+export const deployPlan = (id: string, all: boolean) => invoke<{ changed: string[]; total: number }>("deploy_plan", { id, all });
+export const deployRun = (id: string, all: boolean) => invoke<number>("deploy_run", { id, all });
+export const deployPickKey = () => invoke<string | null>("deploy_pick_key");
+
 export const logUiError = (text: string) => invoke<void>("ui_error_log", { text });
 export const systemSet = (s: SystemSettings) =>
   invoke<SystemSettings>("system_set", { autostart: s.autostart, closeToTray: s.closeToTray, shortcut: s.shortcut });

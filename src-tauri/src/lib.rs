@@ -1,4 +1,5 @@
 mod api;
+mod deploy;
 mod tools;
 mod devmail;
 mod setup;
@@ -85,6 +86,11 @@ pub fn run() {
             terminal::term_close,
             system::system_get,
             system::ui_error_log,
+            deploy::deploy_get,
+            deploy::deploy_set,
+            deploy::deploy_plan,
+            deploy::deploy_run,
+            deploy::deploy_pick_key,
             system::system_set,
             system::app_quit,
             system::quit_cancel,
