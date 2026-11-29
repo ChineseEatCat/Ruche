@@ -8,6 +8,7 @@ mod sqllog;
 mod routes;
 mod testrun;
 mod codesearch;
+mod winpath;
 mod webhooks;
 mod setup;
 mod supabase;
@@ -164,6 +165,9 @@ pub fn run() {
             testrun::project_test_runners,
             testrun::project_tests,
             codesearch::code_search,
+            winpath::path_report,
+            winpath::path_user_set,
+            winpath::path_user_undo,
             webhooks::webhooks_start,
             webhooks::webhooks_stop,
             webhooks::webhooks_state,

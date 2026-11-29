@@ -289,6 +289,21 @@ export interface CodeHit {
   text: string;
 }
 export const codeSearch = (ids: string[], text: string) => invoke<CodeHit[]>("code_search", { ids, text });
+export interface PathEntry {
+  raw: string;
+  expanded: string;
+  exists: boolean;
+  duplicate: boolean;
+}
+export interface PathReport {
+  system: PathEntry[];
+  user: PathEntry[];
+  tools: { name: string; found: string[] }[];
+  backups: number;
+}
+export const pathReport = () => invoke<PathReport>("path_report");
+export const pathUserSet = (entries: string[]) => invoke<void>("path_user_set", { entries });
+export const pathUserUndo = () => invoke<void>("path_user_undo");
 export const projectInstallDeps = (id: string, tool: string) => invoke<void>("project_install_deps", { id, tool });
 export const projectsPending = () => invoke<Pending[]>("projects_pending");
 export const quitCancel = () => invoke<void>("quit_cancel");

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeftRight, Binary, Braces, Diff, Globe, DatabaseZap, HardDrive, Stethoscope, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Binary, Braces, Diff, Globe, DatabaseZap, HardDrive, Route, Stethoscope, Clock, Copy, Fingerprint, Hash, KeyRound, Link, Palette, QrCode as QrIcon, Regex, ShieldCheck, type LucideIcon } from "lucide-react";
 import QrCode from "../../components/QrCode";
 import ColorTool from "./ColorTool";
 import FakeDataTool from "./FakeDataTool";
 import DoctorTool from "./DoctorTool";
 import CleanupTool from "./CleanupTool";
+import PathTool from "./PathTool";
 import ApiTool from "./ApiTool";
 import { ConvertTool, DiffTool } from "./TextTools";
 import { toast } from "../../lib/store";
@@ -298,6 +299,7 @@ const TOOLS: { id: string; name: string; icon: LucideIcon; view: () => ReactNode
   { id: "fake", name: "Données de test", icon: DatabaseZap, view: () => <FakeDataTool /> },
   { id: "doctor", name: "Diagnostic", icon: Stethoscope, view: () => <DoctorTool /> },
   { id: "cleanup", name: "Ménage du disque", icon: HardDrive, view: () => <CleanupTool /> },
+  { id: "path", name: "PATH Windows", icon: Route, view: () => <PathTool /> },
 ];
 
 export default function DevTools() {
