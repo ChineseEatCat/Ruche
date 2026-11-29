@@ -4,6 +4,7 @@ import { AppWindow, Cpu, Globe, Server, Square, X } from "lucide-react";
 import { getState, setState, toast, useApp, type State } from "../lib/store";
 import { closeWebSpace } from "../lib/tauri";
 import { webTarget } from "../modules/webspaces/targets";
+import { runLabel } from "../modules/projects/projects";
 
 interface Group {
   kind: "app" | "web" | "process" | "other";
@@ -38,7 +39,7 @@ function processName(s: State, id: string) {
   if (id.startsWith("project:")) {
     const [, pid, script] = id.split(":");
     const p = s.projects.find((x) => x.id === pid);
-    return `${p?.name ?? "Projet"} · npm run ${script ?? p?.npmScript ?? ""}`;
+    return `${p?.name ?? "Projet"} · ${runLabel(p?.kind ?? "", script ?? p?.npmScript ?? "")}`;
   }
   return s.servicesConfig?.services.find((x) => x.id === id)?.name ?? id;
 }

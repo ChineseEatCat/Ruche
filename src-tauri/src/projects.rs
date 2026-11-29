@@ -203,8 +203,38 @@ fn local_url_for(dir: &Path, kind: &str, apache_port: u16) -> Option<String> {
     Some(url)
 }
 
-/// Scripts de `package.json`.
+/// Lancement Spring Boot (projet sans package.json) : wrapper du projet (`mvnw.cmd`, `gradlew.bat`),
+/// sinon Maven / Gradle du PATH. (programme, argument fixe), jamais une commande venue du frontend.
+fn java_run(dir: &Path) -> Option<(&'static str, &'static str)> {
+    if dir.join("package.json").exists() {
+        return None;
+    }
+    let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
+    if read("pom.xml").contains("spring-boot") {
+        Some((if dir.join("mvnw.cmd").is_file() { "mvnw.cmd" } else { "mvn" }, "spring-boot:run"))
+    } else if (read("build.gradle") + &read("build.gradle.kts")).contains("org.springframework.boot") {
+        Some((if dir.join("gradlew.bat").is_file() { "gradlew.bat" } else { "gradle" }, "bootRun"))
+    } else {
+        None
+    }
+}
+
+/// `server.port` de `application.properties` / `application.yml` (8080 par défaut), `${PORT:8081}` compris.
+fn spring_port(dir: &Path) -> u16 {
+    let res = dir.join("src/main/resources");
+    let number = |v: &str| v.split(|c: char| !c.is_ascii_digit()).find(|n| !n.is_empty()).and_then(|n| n.parse().ok());
+    let props = fs::read_to_string(res.join("application.properties")).unwrap_or_default();
+    let from_props = props.lines().find_map(|l| l.trim().strip_prefix("server.port").and_then(|v| number(v.trim_start_matches([' ', '=', ':']))));
+    let yml = ["application.yml", "application.yaml"].iter().find_map(|f| fs::read_to_string(res.join(f)).ok()).unwrap_or_default();
+    let from_yml = yml.lines().skip_while(|l| !l.starts_with("server:")).skip(1).take_while(|l| l.starts_with(' ')).find_map(|l| l.trim().strip_prefix("port:").and_then(number));
+    from_props.or(from_yml).unwrap_or(8080)
+}
+
+/// Scripts de `package.json`, ou la commande Spring Boot d'un projet Java.
 fn npm_scripts(dir: &Path) -> Vec<String> {
+    if let Some((_, arg)) = java_run(dir) {
+        return vec![arg.to_string()];
+    }
     fs::read_to_string(dir.join("package.json"))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
@@ -820,7 +850,13 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
     let wanted: &[&str] = if local_url.is_some() && is_php(&kind) { &["apache", "mysql", "mariadb"] } else { &[] };
     // Projet Node : `npm run dev` (ou `start`) au lancement
     let scripts = npm_scripts(dir);
-    let npm_script = if kind == "node" { ["dev", "start"].into_iter().find(|s| scripts.iter().any(|x| x == s)).map(String::from) } else { None };
+    let npm_script = match kind.as_str() {
+        "node" => ["dev", "start"].into_iter().find(|s| scripts.iter().any(|x| x == s)).map(String::from),
+        // Spring Boot : lancé par Maven / Gradle, adresse sur son port
+        "java" => scripts.first().cloned(),
+        _ => None,
+    };
+    let local_url = local_url.or_else(|| npm_script.as_ref().filter(|_| kind == "java").map(|_| format!("http://localhost:{}", spring_port(dir))));
     let services = config.services.iter().filter(|s| wanted.contains(&s.id.as_str())).map(|s| s.id.clone()).take(2).collect();
     let project = Project {
         id: format!("{:x}", now() * 1000 + projects.len() as u64),
@@ -923,6 +959,10 @@ pub fn project_update(
     p.editor = editor;
     p.services = services;
     p.local_url = local_url;
+    // Spring Boot lancé par Ruche sans adresse : celle de son port, pour attendre le démarrage et ouvrir la page
+    if p.local_url.is_none() && p.kind == "java" && p.npm_script.is_some() {
+        p.local_url = Some(format!("http://localhost:{}", spring_port(Path::new(&p.path))));
+    }
     p.profile_ids = profile_ids;
     save(&app, &projects)?;
     Ok(projects)
@@ -1059,14 +1099,31 @@ fn run_script(app: &AppHandle, p: &Project, script: &str, id: &str) -> Result<()
         return Ok(());
     }
     let mut cmd = Command::new("cmd.exe");
-    // Nom de script vérifié (lettres, chiffres, `:_.-`) : rien que cmd puisse interpréter
-    cmd.args(["/D", "/C", "npm", "run", script]).current_dir(&p.path).env("NO_COLOR", "1").env("FORCE_COLOR", "0");
+    // Nom de script vérifié (lettres, chiffres, `:_.-`) ou commande Spring Boot fixe : rien que cmd puisse interpréter
+    let label = match java_run(Path::new(&p.path)).filter(|(_, arg)| *arg == script) {
+        Some((exe, arg)) => {
+            // Sortie sans couleurs ni barre de progression : lisible dans les logs
+            let plain = if arg == "bootRun" { "--console=plain" } else { "-B" };
+            if exe.contains('.') {
+                // Wrapper du projet par son chemin complet (cmd ne cherche pas toujours dans le dossier courant)
+                cmd = Command::new(Path::new(&p.path).join(exe));
+                cmd.args([plain, arg]);
+            } else {
+                cmd.args(["/D", "/C", exe, plain, arg]);
+            }
+            format!("{exe} {arg}")
+        }
+        None => {
+            cmd.args(["/D", "/C", "npm", "run", script]);
+            format!("npm run {script}")
+        }
+    };
+    cmd.current_dir(&p.path).env("NO_COLOR", "1").env("FORCE_COLOR", "0");
     if let Some(path) = tools_path(p) {
         cmd.env("PATH", path);
     }
-    let name = format!("{} (npm run {script})", p.name);
-    services::spawn_tracked(app, id, &name, cmd, serde_json::json!({ "module": "projects", "sub": p.id }))
-        .map_err(|e| format!("npm run {script} : {e}"))
+    let name = format!("{} ({label})", p.name);
+    services::spawn_tracked(app, id, &name, cmd, serde_json::json!({ "module": "projects", "sub": p.id })).map_err(|e| format!("{label} : {e}"))
 }
 
 /// Dépendances à réinstaller : fichier de verrouillage plus récent que l'installation
@@ -1154,11 +1211,13 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
         }
     }
     if let Some(url) = &p.local_url {
-        // Attendre que les services et le serveur de l'URL écoutent avant d'ouvrir la page (20 s au plus)
+        // Attendre que les services et le serveur de l'URL écoutent avant d'ouvrir la page (20 s au plus, 90 s pour
+        // Spring Boot : Maven compile avant de démarrer)
         if !ports.is_empty() || p.npm_script.is_some() {
             ports.extend(local_port(url));
+            let limit = Duration::from_secs(if p.kind == "java" { 90 } else { 20 });
             let start = Instant::now();
-            while start.elapsed() < Duration::from_secs(20) && ports.iter().any(|&port| services::port_owner(port).is_none()) {
+            while start.elapsed() < limit && ports.iter().any(|&port| services::port_owner(port).is_none()) {
                 std::thread::sleep(Duration::from_millis(250));
             }
         }
@@ -1177,6 +1236,25 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spring_boot_run() {
+        let dir = std::env::temp_dir().join("ruche-spring-test");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src/main/resources")).unwrap();
+        fs::write(dir.join("pom.xml"), "<artifactId>spring-boot-starter-web</artifactId>").unwrap();
+        assert_eq!(java_run(&dir), Some(("mvn", "spring-boot:run")));
+        fs::write(dir.join("mvnw.cmd"), "").unwrap();
+        assert_eq!(npm_scripts(&dir), ["spring-boot:run"]);
+        assert_eq!(spring_port(&dir), 8080);
+        fs::write(dir.join("src/main/resources/application.yml"), "spring:\n  name: x\nserver:\n  port: ${PORT:8081}\n").unwrap();
+        assert_eq!(spring_port(&dir), 8081);
+        fs::write(dir.join("src/main/resources/application.properties"), "# x\nserver.port = 9090\n").unwrap();
+        assert_eq!(spring_port(&dir), 9090);
+        fs::write(dir.join("package.json"), "{}").unwrap();
+        assert_eq!(java_run(&dir), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn contributors_by_email() {

@@ -80,7 +80,7 @@ export type Checked = { pull?: boolean; deps?: boolean; env?: boolean; ports?: b
  */
 export async function launchProject(p: Project, done: Checked = {}) {
   // Script npm : la version de Node.js demandée doit être installée, sinon on demande quoi faire (NodePrompt)
-  if (p.npmScript) {
+  if (p.npmScript && p.kind !== "java") {
     try {
       const check = await projectNode(p.id);
       if (!check.resolved) return setState({ nodePrompt: { project: p, check } });
@@ -169,6 +169,9 @@ export async function endWork(keep: string[] = []) {
 
 /** Id du script npm du projet dans les statuts et logs des processus suivis. */
 export const npmKey = (id: string) => `project:${id}`;
+/** Commande de lancement affichée : `npm run dev`, ou Maven / Gradle pour un projet Spring Boot. */
+export const runLabel = (kind: string, script: string) =>
+  kind !== "java" ? `npm run ${script}` : `${script === "bootRun" ? "Gradle" : "Maven"} : ${script}`;
 
 /** Le script npm du projet tourne-t-il ? */
 export const npmRunning = (s: State, id: string) => s.serviceStatus.some((x) => x.id === npmKey(id) && x.state === "running");
