@@ -541,6 +541,17 @@ export const projectExportZip = (id: string, withDb: boolean) => invoke<string |
 export const projectErrorTail = (id: string, from: Record<string, number>) => invoke<{ lines: string[]; from: Record<string, number> }>("project_error_tail", { id, from });
 export const projectOpenAt = (id: string, file: string, line: number) => invoke<void>("project_open_at", { id, file, line });
 
+/** Route Symfony / Laravel ; `file` relatif au projet (`/`). */
+export interface ProjectRoute {
+  method: string;
+  path: string;
+  name: string | null;
+  controller: string | null;
+  file: string | null;
+  line: number | null;
+}
+export const projectRoutes = (id: string) => invoke<ProjectRoute[]>("project_routes", { id });
+
 /** Vérification avant rendu : `file` relatif au projet (`/`). */
 export interface PrecheckFinding {
   level: "error" | "warning";

@@ -5,6 +5,7 @@ mod tools;
 mod devmail;
 mod dumps;
 mod sqllog;
+mod routes;
 mod setup;
 mod supabase;
 mod precheck;
@@ -154,6 +155,7 @@ pub fn run() {
             dumps::dumps_stop,
             dumps::dumps_state,
             dumps::dumps_clear,
+            routes::project_routes,
             sqllog::sql_log_start,
             sqllog::sql_log_stop,
             sqllog::sql_log_state,

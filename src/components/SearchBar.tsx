@@ -1,7 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CalendarDays, ExternalLink, FileText, Play, Search, Settings, Square, Table2, Wrench } from "lucide-react";
+import { CalendarDays, ExternalLink, FileText, Play, Route, Search, Settings, Square, Table2, Wrench } from "lucide-react";
 import { navigate, setState, useApp } from "../lib/store";
 import { launch } from "../modules/apps/apps";
 import { appNavIcon, navSections, type NavEntry } from "../modules/registry";
@@ -12,6 +12,7 @@ import { endWork, launchProject, profileProjects } from "../modules/projects/pro
 import { start as startService, stop as stopService } from "../modules/services/services";
 import { indexTables, knownTables, profileConnections } from "../modules/databases/databases";
 import { slots } from "../modules/agenda/agenda";
+import { indexRoutes, knownRoutes, openRoute } from "../modules/projects/routes";
 
 interface Result {
   key: string;
@@ -147,7 +148,24 @@ export default function SearchBar() {
       }));
   }, [q, s.agenda, s.agendaEvents]);
 
-  const named = q.trim() ? [...all.filter((r) => norm(r.label).includes(norm(q.trim()))).slice(0, 8), ...events] : [];
+  // Routes des projets Symfony / Laravel du profil (chemin, nom ou contrôleur)
+  const routes = useMemo<Result[]>(() => {
+    const text = norm(q.trim());
+    if (text.length < 2) return [];
+    return profileProjects(s)
+      .flatMap((p) => (knownRoutes.get(p.id) ?? []).map((r) => ({ p, r })))
+      .filter(({ r }) => [r.path, r.name ?? "", r.controller ?? ""].some((v) => norm(v).includes(text)))
+      .slice(0, 4)
+      .map(({ p, r }) => ({
+        key: `route/${p.id}/${r.method}/${r.path}`,
+        label: `${r.method ? `${r.method.split("|")[0]} ` : ""}${r.path}`,
+        hint: `Route · ${p.name}`,
+        icon: Route,
+        run: () => openRoute(p, r),
+      }));
+  }, [q, s.projects, s.activeProfile]);
+
+  const named = q.trim() ? [...all.filter((r) => norm(r.label).includes(norm(q.trim()))).slice(0, 8), ...events, ...routes] : [];
   const inNotes: Result[] = hits
     .filter((h) => h.line > 0)
     .slice(0, 10 - Math.min(named.length, 7))
@@ -172,6 +190,7 @@ export default function SearchBar() {
           onFocus={() => {
             setFocused(true);
             indexTables(s);
+            indexRoutes(s);
           }}
           onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
