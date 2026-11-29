@@ -157,6 +157,8 @@ pub fn run() {
             dumps::dumps_state,
             dumps::dumps_clear,
             routes::project_routes,
+            setup::project_env_missing,
+            setup::project_env_complete,
             webhooks::webhooks_start,
             webhooks::webhooks_stop,
             webhooks::webhooks_state,

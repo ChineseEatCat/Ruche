@@ -1,5 +1,5 @@
 import { forProfile, getState, navigate, setState, switchProfile, toast, type State } from "../../lib/store";
-import { dockerAction, dockerContainers, portOwner, projectDepsStatus, projectGitBehind, projectStop as stopNpm, serviceStop } from "../../lib/tauri";
+import { dockerAction, dockerContainers, portOwner, projectDepsStatus, projectEnvMissing, projectGitBehind, projectStop as stopNpm, serviceStop } from "../../lib/tauri";
 import {
   projectAdd,
   projectEditors,
@@ -72,11 +72,11 @@ export const projectFields = (p: Project): ProjectFields => ({
 });
 
 /** Vérifications déjà faites (relance depuis la fenêtre LaunchCheck). */
-export type Checked = { pull?: boolean; deps?: boolean; ports?: boolean };
+export type Checked = { pull?: boolean; deps?: boolean; env?: boolean; ports?: boolean };
 
 /**
- * Lance le projet, après trois vérifications qui peuvent ouvrir la fenêtre LaunchCheck :
- * commits distants à récupérer, dépendances à réinstaller, port d'un service déjà pris par un autre programme.
+ * Lance le projet, après quatre vérifications qui peuvent ouvrir la fenêtre LaunchCheck : commits distants à récupérer,
+ * dépendances à réinstaller, variables du modèle absentes du .env, port d'un service déjà pris par un autre programme.
  */
 export async function launchProject(p: Project, done: Checked = {}) {
   // Script npm : la version de Node.js demandée doit être installée, sinon on demande quoi faire (NodePrompt)
@@ -98,6 +98,11 @@ export async function launchProject(p: Project, done: Checked = {}) {
   if (!done.deps) {
     const deps = await projectDepsStatus(p.id).catch(() => []);
     if (deps.length) return setState({ launchCheck: { kind: "deps", project: p, deps }, toast: null });
+  }
+  // .env incomplet : variables ajoutées au modèle (.env.example…) depuis la création du .env, après un pull par exemple
+  if (!done.env) {
+    const vars = await projectEnvMissing(p.id).catch(() => []);
+    if (vars.length) return setState({ launchCheck: { kind: "env", project: p, vars }, toast: null });
   }
   // Ports des services à démarrer déjà pris par un autre programme (XAMPP, Laragon, un autre MySQL…)
   if (!done.ports) {

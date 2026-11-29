@@ -277,6 +277,54 @@ pub(crate) fn set_vars(text: &str, sets: &[(String, String)]) -> String {
     out
 }
 
+/// Variables du modèle (`.env.example`…) absentes de `env` : (nom, valeur brute du modèle), dans l'ordre du modèle.
+fn missing_vars(template: &str, env: &str) -> Vec<(String, String)> {
+    let have = databases::env_vars(env);
+    let mut out: Vec<(String, String)> = Vec::new();
+    for l in template.lines() {
+        let Some((k, false)) = line_key(l) else { continue };
+        if have.contains_key(k) || out.iter().any(|(o, _)| o == k) {
+            continue;
+        }
+        let v = l.split_once('=').map_or("", |(_, v)| v);
+        let v = v.strip_suffix(trailing_comment(l)).unwrap_or(v).trim();
+        out.push((k.to_string(), v.to_string()));
+    }
+    out
+}
+
+/// Modèle du projet et variables qui manquent dans `.env` + `.env.local`. Sans modèle ou sans `.env` : rien
+/// (le `.env` absent se crée avec `project_env_init`).
+fn env_missing(dir: &Path) -> Vec<(String, String)> {
+    let Some(template) = TEMPLATES.iter().find_map(|t| fs::read_to_string(dir.join(t)).ok()) else { return Vec::new() };
+    let Ok(env) = fs::read_to_string(dir.join(".env")) else { return Vec::new() };
+    let local = fs::read_to_string(dir.join(".env.local")).unwrap_or_default();
+    missing_vars(&template, &format!("{env}
+{local}"))
+}
+
+/// Noms des variables du modèle qui manquent dans le `.env` (jamais leurs valeurs).
+#[tauri::command]
+pub fn project_env_missing(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    let p = projects::find(&app, &id)?;
+    Ok(env_missing(Path::new(&p.path)).into_iter().map(|(k, _)| k).collect())
+}
+
+/// Ajoute les variables manquantes avec la valeur du modèle, dans `.env` (`.env.local` pour Symfony, dont le `.env` est versionné).
+#[tauri::command]
+pub fn project_env_complete(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    let p = projects::find(&app, &id)?;
+    let dir = Path::new(&p.path);
+    let sets = env_missing(dir);
+    if sets.is_empty() {
+        return Ok(Vec::new());
+    }
+    let target = dir.join(if p.kind == "symfony" { ".env.local" } else { ".env" });
+    let text = fs::read_to_string(&target).unwrap_or_default();
+    fs::write(&target, set_vars(&text, &sets)).map_err(|e| e.to_string())?;
+    Ok(sets.into_iter().map(|(k, _)| k).collect())
+}
+
 /// Nom de base tiré du nom du projet : minuscules, chiffres, `_`.
 fn db_name(project: &str) -> String {
     let s: String = project.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
@@ -870,6 +918,26 @@ pub fn php_enable_extension(app: AppHandle, ext: String) -> Result<String, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_env_vars() {
+        let template = "APP_ENV=local
+# commentaire
+MAIL_HOST=smtp.test # serveur
+STRIPE_KEY=\"pk_x\"
+APP_ENV=prod
+";
+        let env = "APP_ENV=dev
+# MAIL_HOST=old
+";
+        let missing = missing_vars(template, env);
+        assert_eq!(missing, [("MAIL_HOST", "smtp.test"), ("STRIPE_KEY", "\"pk_x\"")].map(|(k, v)| (k.to_string(), v.to_string())));
+        // ligne commentée réactivée avec la valeur du modèle, le reste ajouté à la fin
+        assert_eq!(set_vars(env, &missing), "APP_ENV=dev
+MAIL_HOST=smtp.test
+STRIPE_KEY=\"pk_x\"
+");
+    }
 
     #[test]
     fn env_lines() {

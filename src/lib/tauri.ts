@@ -266,6 +266,8 @@ export const projectGitBehind = (id: string) => invoke<number | null>("project_g
 export const projectGitSync = (id: string, action: "pull" | "pull-merge" | "push" | "fetch") => invoke<string>("project_git_sync", { id, action });
 /** Dépendances à réinstaller (`composer`, `npm`) : verrou plus récent que l'installation. */
 export const projectDepsStatus = (id: string) => invoke<string[]>("project_deps_status", { id });
+export const projectEnvMissing = (id: string) => invoke<string[]>("project_env_missing", { id });
+export const projectEnvComplete = (id: string) => invoke<string[]>("project_env_complete", { id });
 export const projectInstallDeps = (id: string, tool: string) => invoke<void>("project_install_deps", { id, tool });
 export const projectsPending = () => invoke<Pending[]>("projects_pending");
 export const quitCancel = () => invoke<void>("quit_cancel");

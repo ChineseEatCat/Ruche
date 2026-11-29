@@ -176,6 +176,7 @@ export interface Offer {
 export type LaunchCheck =
   | { kind: "pull"; project: Project; behind: number }
   | { kind: "deps"; project: Project; deps: string[] }
+  | { kind: "env"; project: Project; vars: string[] }
   | { kind: "ports"; project: Project; ports: { port: number; service: string; pid: number; name: string }[] };
 
 export interface AgendaEvent {

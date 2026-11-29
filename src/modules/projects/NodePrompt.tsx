@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { setState, toast, useApp } from "../../lib/store";
-import { killPortOwner, nodeDownload, projectGitSync, projectInstallDeps, projectUpdate, type NodeCheck, type Project } from "../../lib/tauri";
+import { killPortOwner, nodeDownload, projectEnvComplete, projectGitSync, projectInstallDeps, projectUpdate, type NodeCheck, type Project } from "../../lib/tauri";
 import { DownloadProgress, NODE_SOURCES, useDownloadProgress } from "../services/ServiceCards";
 import { launchProject, projectFields } from "./projects";
 
@@ -97,7 +97,7 @@ function Dialog({ project: p, check }: { project: Project; check: NodeCheck }) {
 /** Lancement d'un projet dont la version de Node.js n'est pas installée : télécharger, ou en choisir une autre. */
 const TOOLS: Record<string, string> = { composer: "composer.lock", npm: "package-lock.json" };
 
-/** Avant de lancer : commits distants à récupérer, dépendances à réinstaller, ou port déjà pris. */
+/** Avant de lancer : commits distants à récupérer, dépendances à réinstaller, .env incomplet, ou port déjà pris. */
 export function LaunchCheck() {
   const check = useApp((s) => s.launchCheck);
   const [busy, setBusy] = useState<string | null>(null);
@@ -105,7 +105,8 @@ export function LaunchCheck() {
   const p = check.project;
   const close = () => setState({ launchCheck: null });
   // Chaque étape relance le lancement en sautant ce qui est déjà vérifié
-  const skip = check.kind === "pull" ? { pull: true } : check.kind === "deps" ? { pull: true, deps: true } : { pull: true, deps: true, ports: true };
+  const order = ["pull", "deps", "env", "ports"] as const;
+  const skip = Object.fromEntries(order.slice(0, order.indexOf(check.kind) + 1).map((k) => [k, true]));
   const go = () => {
     close();
     launchProject(p, skip);
@@ -145,6 +146,21 @@ export function LaunchCheck() {
         for (const d of check.deps) await projectInstallDeps(p.id, d);
       },
     };
+  } else if (check.kind === "env") {
+    title = ".env incomplet";
+    body = (
+      <div className="flex flex-col gap-1">
+        <span>
+          {check.vars.length > 1 ? `${check.vars.length} variables du modèle manquent` : "Une variable du modèle manque"} dans le .env :
+        </span>
+        <span className="font-mono text-[12.5px] text-text break-all">{check.vars.join(", ")}</span>
+        <span className="text-text-3 text-[12.5px] mt-1">
+          Elles seront ajoutées avec la valeur du modèle, dans {p.kind === "symfony" ? ".env.local" : ".env"}. Pense à remplir celles qui sont vides.
+        </span>
+      </div>
+    );
+    skipLabel = "Lancer quand même";
+    action = { label: "Ajouter puis lancer", busy: "Ajout…", run: () => projectEnvComplete(p.id).then((v) => toast(`${v.length} variable${v.length > 1 ? "s" : ""} ajoutée${v.length > 1 ? "s" : ""}.`)) };
   } else {
     title = check.ports.length > 1 ? "Ports déjà pris" : "Port déjà pris";
     body = (
