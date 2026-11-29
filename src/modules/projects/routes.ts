@@ -6,7 +6,9 @@ import { profileProjects } from "./projects";
 /** Routes déjà lues par projet (fiche projet ou recherche Ctrl+K), pour la session. */
 export const knownRoutes = new Map<string, ProjectRoute[]>();
 
-export const hasRoutes = (p: Project) => p.kind === "symfony" || p.kind === "laravel";
+/** Symfony / Laravel : console du framework ; Spring Boot, Node.js : routes lues dans le code. */
+export const ROUTE_KINDS = ["symfony", "laravel", "java", "node"];
+export const hasRoutes = (p: Project) => ROUTE_KINDS.includes(p.kind);
 
 export async function loadRoutes(p: Project) {
   const routes = await projectRoutes(p.id);

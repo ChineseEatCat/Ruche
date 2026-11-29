@@ -6,6 +6,7 @@ mod devmail;
 mod dumps;
 mod sqllog;
 mod routes;
+mod routes_src;
 mod testrun;
 mod codesearch;
 mod winpath;

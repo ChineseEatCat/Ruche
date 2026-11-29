@@ -8,7 +8,7 @@ const label = "text-[11px] font-semibold uppercase tracking-[.06em] text-text-3"
 const small = "h-[28px] px-2.5 rounded-[7px] text-[12.5px] font-semibold border border-border bg-surface hover:bg-surface-2 disabled:opacity-60";
 const norm = (t: string) => t.toLowerCase();
 
-/** Routes Symfony / Laravel : adresse ouverte dans le navigateur, contrôleur ouvert dans l'éditeur à la ligne. */
+/** Routes Symfony / Laravel / Spring Boot / Node.js : adresse ouverte dans le navigateur, contrôleur ouvert dans l'éditeur à la ligne. */
 export default function RoutesCard({ p }: { p: Project }) {
   const [routes, setRoutes] = useState<ProjectRoute[] | null>(knownRoutes.get(p.id)?.length ? knownRoutes.get(p.id)! : null);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +28,8 @@ export default function RoutesCard({ p }: { p: Project }) {
     if (!routes) load();
   }, [p.id]);
 
+  // Projet Java / Node.js sans serveur web (bibliothèque, outil en ligne de commande) : pas de carte
+  if (routes && !routes.length && !error && !["symfony", "laravel"].includes(p.kind)) return null;
   const text = norm(q.trim());
   const shown = (routes ?? []).filter((r) => !text || [r.path, r.name ?? "", r.controller ?? "", r.method].some((v) => norm(v).includes(text)));
 

@@ -22,6 +22,7 @@ import GitTools from "./GitTools";
 import DumpsCard from "./DumpsCard";
 import SqlLogCard from "./SqlLogCard";
 import RoutesCard from "./RoutesCard";
+import { ROUTE_KINDS } from "./routes";
 import TestsCard from "./TestsCard";
 import { copyLink, share } from "../services/tunnels";
 import { tunnelStop } from "../../lib/tauri";
@@ -1391,7 +1392,7 @@ function ProjectDetail({ p }: { p: Project }) {
 
       {info?.git && <ContributorsCard key={`contributors-${p.id}`} p={p} />}
       <TestsCard key={`tests-${p.id}`} p={p} />
-      {["symfony", "laravel"].includes(info?.kind ?? p.kind) && <RoutesCard key={`routes-${p.id}`} p={p} />}
+      {ROUTE_KINDS.includes(info?.kind ?? p.kind) && <RoutesCard key={`routes-${p.id}`} p={p} />}
       {["symfony", "laravel"].includes(info?.kind ?? p.kind) && <DumpsCard key={`dumps-${p.id}`} p={p} />}
       {p.database && dbDriver === "mysql" && <SqlLogCard key={`sqllog-${p.id}`} p={p} />}
 

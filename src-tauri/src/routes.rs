@@ -17,20 +17,24 @@ use crate::{projects, setup};
 #[serde(rename_all = "camelCase")]
 pub struct Route {
     /// `GET`, `POST|PUT`, ou vide (toutes).
-    method: String,
-    path: String,
-    name: Option<String>,
-    controller: Option<String>,
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) name: Option<String>,
+    pub(crate) controller: Option<String>,
     /// Fichier relatif au projet (`src/Controller/HomeController.php`) et ligne, si trouvés.
-    file: Option<String>,
-    line: Option<u32>,
+    pub(crate) file: Option<String>,
+    pub(crate) line: Option<u32>,
 }
 
-/// Routes du projet Symfony / Laravel, sans les routes internes (profiler, `_error`…).
+/// Routes du projet Symfony / Laravel (console du framework), Spring Boot / Node.js (code), sans les routes internes (profiler, `_error`…).
 #[tauri::command(async)]
 pub fn project_routes(app: AppHandle, id: String) -> Result<Vec<Route>, String> {
     let p = projects::find(&app, &id)?;
     let dir = Path::new(&p.path);
+    // Spring Boot, Node.js : lues dans le code
+    if p.kind == "java" || p.kind == "node" {
+        return Ok(crate::routes_src::source_routes(dir, &p.kind));
+    }
     let laravel = dir.join("artisan").is_file();
     let args: &[&str] = if laravel {
         &["artisan", "route:list", "--json"]
