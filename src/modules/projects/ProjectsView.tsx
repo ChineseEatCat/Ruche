@@ -18,6 +18,7 @@ import { loadDatabases } from "../databases/databases";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { projectSetLinks } from "../../lib/tauri";
 import GitPanel from "./GitPanel";
+import GitTools from "./GitTools";
 import DumpsCard from "./DumpsCard";
 import SqlLogCard from "./SqlLogCard";
 import { copyLink, share } from "../services/tunnels";
@@ -1386,6 +1387,7 @@ function ProjectDetail({ p }: { p: Project }) {
       )}
 
       {info?.git && <GitPanel key={`git-${p.id}`} p={p} reload={inspect} />}
+      {info?.git && <GitTools key={`gittools-${p.id}`} p={p} reload={inspect} />}
 
       {!!info?.envFiles.length && !hasDb && <EnvDbCard key={`envdb-${p.id}`} p={p} />}
 

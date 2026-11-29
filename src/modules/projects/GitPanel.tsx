@@ -38,7 +38,7 @@ const STATUS: Record<Change["status"], { text: string; color: string }> = {
   U: { text: "En conflit", color: "text-red" },
 };
 
-const lineColor = (l: string) =>
+export const lineColor = (l: string) =>
   l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ") || l.startsWith("index ")
     ? "text-text-3"
     : l.startsWith("+")
@@ -77,7 +77,12 @@ export default function GitPanel({ p, reload }: { p: Project; reload: () => void
     // Modifications faites dans l'éditeur : relecture quand la fenêtre revient au premier plan
     const onFocus = () => load();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    // Conflits, remises de côté, historique (GitTools) : mêmes fichiers
+    window.addEventListener("ruche-git", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("ruche-git", onFocus);
+    };
   }, [p.id]);
 
   useEffect(() => {
@@ -100,6 +105,7 @@ export default function GitPanel({ p, reload }: { p: Project; reload: () => void
     } finally {
       setBusy(null);
       await load();
+      window.dispatchEvent(new Event("ruche-git"));
       reload();
     }
   };
@@ -120,6 +126,7 @@ export default function GitPanel({ p, reload }: { p: Project; reload: () => void
       return n;
     });
   const all = state && chosen.length === state.changes.length;
+  const diverged = !!state?.ahead && !!state?.behind;
 
   if (error) return null; // pas de dépôt Git : la carte Git le dit déjà
   if (!state) return null;
@@ -169,9 +176,14 @@ export default function GitPanel({ p, reload }: { p: Project; reload: () => void
             </button>
           </form>
         )}
-        <button className={btn} disabled={!!busy} title="Récupérer les commits du dépôt distant (avance rapide)" onClick={() => act("pull", () => projectGitSync(p.id, "pull"), (r) => String(r))}>
+        <button
+          className={btn}
+          disabled={!!busy}
+          title={diverged ? "Ta branche et le dépôt distant ont chacun des commits : Pull les fusionne (conflits éventuels à régler ci-dessous)" : "Récupérer les commits du dépôt distant (avance rapide)"}
+          onClick={() => act("pull", () => projectGitSync(p.id, diverged ? "pull-merge" : "pull"), (r) => String(r))}
+        >
           <ArrowDown size={14} />
-          {busy === "pull" ? "…" : "Pull"}
+          {busy === "pull" ? "…" : diverged ? "Pull (fusion)" : "Pull"}
           {!!state.behind && <span className="text-yellow">{state.behind}</span>}
         </button>
         <button className={btn} disabled={!!busy} title="Envoyer les commits sur le dépôt distant" onClick={() => act("push", () => projectGitSync(p.id, "push"), () => "Envoyé sur le dépôt distant")}>
