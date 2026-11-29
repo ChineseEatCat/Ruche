@@ -3,6 +3,7 @@ mod deploy;
 mod tools;
 mod devmail;
 mod dumps;
+mod sqllog;
 mod setup;
 mod supabase;
 mod precheck;
@@ -148,6 +149,9 @@ pub fn run() {
             dumps::dumps_stop,
             dumps::dumps_state,
             dumps::dumps_clear,
+            sqllog::sql_log_start,
+            sqllog::sql_log_stop,
+            sqllog::sql_log_state,
             devmail::devmail_status,
             devmail::devmail_start,
             devmail::devmail_stop,
@@ -323,7 +327,8 @@ pub fn run() {
         .run(|app, event| {
             // Fermeture : arrêt propre des services (sauf option « laisser tourner »)
             if let tauri::RunEvent::Exit = event {
-                services::stop_all(app);
+                sqllog::stop_on_exit(app);
+            services::stop_all(app);
                 terminal::close_all(app);
             }
         });

@@ -19,6 +19,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { projectSetLinks } from "../../lib/tauri";
 import GitPanel from "./GitPanel";
 import DumpsCard from "./DumpsCard";
+import SqlLogCard from "./SqlLogCard";
 import { copyLink, share } from "../services/tunnels";
 import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
@@ -1279,6 +1280,7 @@ function ProjectDetail({ p }: { p: Project }) {
   const [info, setInfo] = useState<ProjectInfo | null>(null);
   const [confirm, setConfirm] = useState(false);
   const hasDb = useApp((s) => !!p.database && s.dbConnections.some((c) => c.id === p.database));
+  const dbDriver = useApp((s) => s.dbConnections.find((c) => c.id === p.database)?.driver);
   const inspect = () => projectInspect(p.id).then(setInfo).catch((e) => toast(String(e)));
 
   useEffect(() => {
@@ -1362,6 +1364,7 @@ function ProjectDetail({ p }: { p: Project }) {
 
       {info?.git && <ContributorsCard key={`contributors-${p.id}`} p={p} />}
 {["symfony", "laravel"].includes(info?.kind ?? p.kind) && <DumpsCard key={`dumps-${p.id}`} p={p} />}
+{p.database && dbDriver === "mysql" && <SqlLogCard key={`sqllog-${p.id}`} p={p} />}
 
       <div className="grid gap-4 grid-cols-2 max-[1100px]:grid-cols-1">
         <DeliveryCard key={`delivery-${p.id}`} p={p} hasDb={hasDb} />

@@ -77,7 +77,7 @@ pub struct Connection {
 #[serde(rename_all = "camelCase")]
 pub struct QueryResult {
     columns: Vec<String>,
-    rows: Vec<Vec<Option<String>>>,
+    pub(crate) rows: Vec<Vec<Option<String>>>,
     /// Lignes modifiées (INSERT, UPDATE…).
     affected: u64,
     /// D'autres lignes existent (au-delà de la limite, ou page suivante).
@@ -124,7 +124,7 @@ pub(crate) fn save(app: &AppHandle, list: &[Connection]) -> Result<(), String> {
     crate::write_json(&f, list)
 }
 
-fn find(app: &AppHandle, id: &str) -> Result<Connection, String> {
+pub(crate) fn find(app: &AppHandle, id: &str) -> Result<Connection, String> {
     load(app)?.into_iter().find(|c| c.id == id).ok_or_else(|| "connexion inconnue".into())
 }
 
@@ -449,7 +449,7 @@ pub async fn db_create_database(app: AppHandle, id: String) -> Result<(), String
     Ok(())
 }
 
-fn is_local(host: &str) -> bool {
+pub(crate) fn is_local(host: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "::1")
 }
 
@@ -684,7 +684,7 @@ fn lit(driver: &str, s: &str) -> String {
 }
 
 /// Exécute `sql` (dans `schema` si donné : USE / search_path) et renvoie au plus `max` lignes.
-async fn run(app: &AppHandle, id: &str, schema: Option<&str>, sql: String, max: usize) -> Result<QueryResult, String> {
+pub(crate) async fn run(app: &AppHandle, id: &str, schema: Option<&str>, sql: String, max: usize) -> Result<QueryResult, String> {
     let pool = pool(app, id).await?;
     let start = Instant::now();
     let mut out = match pool {

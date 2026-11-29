@@ -575,6 +575,25 @@ export const dumpsStop = () => invoke<void>("dumps_stop");
 export const dumpsState = () => invoke<{ project: string | null; dumps: Dump[] }>("dumps_state");
 export const dumpsClear = () => invoke<void>("dumps_clear");
 
+/** Requêtes SQL du projet en cours (journal du MySQL / MariaDB local). */
+export interface SqlQuery {
+  time: string;
+  thread: number;
+  db: string | null;
+  ms: number;
+  rows: number;
+  sql: string;
+}
+export interface SqlLogState {
+  project: string | null;
+  queries: SqlQuery[];
+  repeated: { thread: number; count: number; example: string }[];
+  error: string | null;
+}
+export const sqlLogStart = (id: string) => invoke<void>("sql_log_start", { id });
+export const sqlLogStop = () => invoke<void>("sql_log_stop");
+export const sqlLogState = () => invoke<SqlLogState>("sql_log_state");
+
 /** Boîte mail de dev : serveur SMTP local (localhost:1025). */
 export interface MailSummary {
   id: string;
