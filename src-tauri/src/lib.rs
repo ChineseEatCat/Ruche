@@ -157,6 +157,7 @@ pub fn run() {
             sqllog::sql_log_start,
             sqllog::sql_log_stop,
             sqllog::sql_log_state,
+            agent::agent_exe,
             agent::agent_skill_status,
             agent::agent_skill_install,
             agent::agent_skill_remove,

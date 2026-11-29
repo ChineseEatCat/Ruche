@@ -14,9 +14,13 @@ use serde_json::{json, Value};
 use crate::projects::Project;
 use crate::services::ServiceConfig;
 
-/// Mode ligne de commande : `Some(code de sortie)` si Ruche a été lancée avec `agent`.
+/// Mode ligne de commande : `Some(code de sortie)` si Ruche a été lancée avec `agent` ou `mcp`.
 pub fn entry() -> Option<i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("mcp") {
+        mcp();
+        return Some(0);
+    }
     if args.first().map(String::as_str) != Some("agent") {
         return None;
     }
@@ -155,6 +159,108 @@ fn run(args: &[String]) -> Result<Value, String> {
     })
 }
 
+// ---------- Serveur MCP (stdio) ----------
+
+/// Outils MCP : (nom, commande `agent`, description, prend un projet, prend un nombre).
+const TOOLS: [(&str, &str, &str, bool, bool); 7] = [
+    ("ruche_projects", "projects", "Projets reliés à Ruche : id, nom, dossier, type, URL locale.", false, false),
+    ("ruche_project", "project", "Fiche d'un projet : URL locale, PHP, Node, services requis et s'ils tournent, base liée, noms des variables .env (sans valeurs).", true, false),
+    ("ruche_services", "services", "Services locaux configurés (Apache, PHP, MySQL…) : port, en marche ou non.", false, false),
+    ("ruche_errors", "errors", "Dernières lignes des journaux d'erreurs du projet (projet, Apache, PHP).", true, true),
+    ("ruche_dumps", "dumps", "Derniers dump() / dd() reçus du projet : fichier, ligne, texte (si l'écoute des dumps est active).", true, true),
+    ("ruche_queries", "queries", "Dernières requêtes SQL du projet : durée en ms, lignes, connexion, requêtes répétées N+1 (si le suivi est actif).", true, true),
+    ("ruche_mails", "mails", "Derniers mails reçus par la boîte mail de dev : objet, destinataires, texte.", false, true),
+];
+
+fn tool_list() -> Value {
+    json!(TOOLS
+        .iter()
+        .map(|(name, _, description, project, n)| {
+            let mut props = serde_json::Map::new();
+            if *project {
+                props.insert("project".into(), json!({ "type": "string", "description": "Id, nom ou dossier du projet ; vide : projet du dossier courant" }));
+            }
+            if *n {
+                props.insert("n".into(), json!({ "type": "integer", "minimum": 1, "maximum": 500, "description": "Nombre d'éléments" }));
+            }
+            json!({ "name": name, "description": description, "inputSchema": { "type": "object", "properties": props }, "annotations": { "readOnlyHint": true } })
+        })
+        .collect::<Vec<_>>())
+}
+
+/// Appel d'outil MCP : mêmes réponses que `ruche agent`.
+fn call_tool(name: &str, a: &Value) -> Result<Value, String> {
+    let (_, cmd, _, project, n) = TOOLS.iter().find(|t| t.0 == name).ok_or("outil inconnu")?;
+    let mut args = vec![cmd.to_string()];
+    let p = a["project"].as_str().filter(|s| !s.is_empty()).map(String::from);
+    match (project, p) {
+        (true, Some(p)) => args.push(p),
+        // Projet du dossier courant : `project` le cherche sans argument, mais pas devant un nombre
+        (true, None) if a["n"].is_u64() => args.push(project_here()?),
+        _ => {}
+    }
+    if let Some(v) = a["n"].as_u64().filter(|_| *n) {
+        args.push(v.to_string());
+    }
+    run(&args)
+}
+
+fn project_here() -> Result<String, String> {
+    project(None).map(|p| p.id)
+}
+
+/// Réponse JSON-RPC à un message ; None pour une notification.
+fn mcp_reply(msg: &Value) -> Option<Value> {
+    let id = msg.get("id")?.clone();
+    let result = match msg["method"].as_str().unwrap_or_default() {
+        "initialize" => Ok(json!({
+            "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "ruche", "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "Contexte de dev local de Ruche, en lecture seule. Sans projet, celui du dossier courant.",
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tool_list() })),
+        "tools/call" => {
+            let r = call_tool(msg["params"]["name"].as_str().unwrap_or_default(), &msg["params"]["arguments"]);
+            let (text, error) = match r {
+                Ok(v) => (serde_json::to_string_pretty(&v).unwrap_or_default(), false),
+                Err(e) => (e, true),
+            };
+            Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": error }))
+        }
+        m => Err(json!({ "code": -32601, "message": format!("méthode inconnue : {m}") })),
+    };
+    Some(match result {
+        Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
+        Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
+    })
+}
+
+/// Serveur MCP sur l'entrée / la sortie standard (un message JSON par ligne), jusqu'à la fin de l'entrée.
+fn mcp() {
+    use std::io::{BufRead, Write};
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    for line in stdin.lock().lines().map_while(Result::ok) {
+        let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(msg) => mcp_reply(&msg),
+            Err(_) if line.trim().is_empty() => None,
+            Err(_) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": "JSON invalide" } })),
+        };
+        if let Some(r) = reply {
+            let _ = writeln!(out, "{r}");
+            let _ = out.flush();
+        }
+    }
+}
+
+/// Chemin de ce ruche.exe (commande du serveur MCP à donner à l'assistant).
+#[tauri::command]
+pub fn agent_exe() -> Result<String, String> {
+    std::env::current_exe().map(|p| p.display().to_string()).map_err(|e| e.to_string())
+}
+
 // ---------- Compétence (Agent Skill) ----------
 
 /// Dossiers où les assistants cherchent les compétences de l'utilisateur.
@@ -241,6 +347,17 @@ mod tests {
         let s = skill(Path::new(r"C:\Users\a\AppData\Local\Ruche\ruche.exe"));
         assert!(s.starts_with("---\nname: ruche\ndescription: "));
         assert!(s.contains(r#"`"C:\Users\a\AppData\Local\Ruche\ruche.exe" agent <commande>`"#));
+    }
+
+    #[test]
+    fn mcp_messages() {
+        let init = mcp_reply(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } })).unwrap();
+        assert_eq!(init["result"]["serverInfo"]["name"], "ruche");
+        assert!(mcp_reply(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).is_none());
+        let list = mcp_reply(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" })).unwrap();
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 7);
+        let bad = mcp_reply(&json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "nope", "arguments": {} } })).unwrap();
+        assert_eq!(bad["result"]["isError"], true);
     }
 
     #[test]

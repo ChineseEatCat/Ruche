@@ -1,14 +1,25 @@
 import { useEffect, useState } from "react";
 import { Bot } from "lucide-react";
 import { toast } from "../../lib/store";
-import { agentSkillInstall, agentSkillRemove, agentSkillStatus, type SkillTarget } from "../../lib/tauri";
+import { agentExe, agentSkillInstall, agentSkillRemove, agentSkillStatus, type SkillTarget } from "../../lib/tauri";
 
 const btn = "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-60";
 
 /** Compétence (Agent Skill) qui apprend à Claude Code, Codex… à lire le contexte de dev de Ruche (`ruche agent …`). */
 export default function AgentSection() {
   const [targets, setTargets] = useState<SkillTarget[]>([]);
-  useEffect(() => void agentSkillStatus().then(setTargets), []);
+  const [exe, setExe] = useState("");
+  useEffect(() => {
+    agentSkillStatus().then(setTargets);
+    agentExe().then(setExe);
+  }, []);
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast("Copié."));
+  const mcp = [
+    ["Claude Code", `claude mcp add --scope user ruche -- "${exe}" mcp`],
+    ["Codex (config.toml)", `[mcp_servers.ruche]
+command = ${JSON.stringify(exe)}
+args = ["mcp"]`],
+  ];
   const installed = targets.some((t) => t.installed);
   const act = (f: () => Promise<SkillTarget[]>, done: string) =>
     f().then(
@@ -49,6 +60,21 @@ export default function AgentSection() {
             ))}
           </div>
         )}
+        <div className="px-5 py-4 flex flex-col gap-2">
+          <p className="text-[13px] text-text-3">
+            Serveur MCP (mêmes informations, en outils) pour les assistants qui parlent MCP, y compris en Code Mode ou Programmatic tool calling : ajoute-le avec la commande de ton assistant.
+          </p>
+          {exe &&
+            mcp.map(([name, cmd]) => (
+              <div key={name} className="flex items-start gap-2 text-[12.5px]">
+                <span className="w-[150px] shrink-0 pt-1.5 text-text-2">{name}</span>
+                <pre className="flex-1 min-w-0 px-2.5 py-1.5 rounded-[7px] bg-bg border border-border font-mono text-text-2 whitespace-pre-wrap break-all select-text">{cmd}</pre>
+                <button className={btn} onClick={() => copy(cmd)}>
+                  Copier
+                </button>
+              </div>
+            ))}
+        </div>
       </div>
     </section>
   );

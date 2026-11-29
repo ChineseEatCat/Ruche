@@ -603,6 +603,7 @@ export interface SkillTarget {
 export const agentSkillStatus = () => invoke<SkillTarget[]>("agent_skill_status");
 export const agentSkillInstall = () => invoke<SkillTarget[]>("agent_skill_install");
 export const agentSkillRemove = () => invoke<SkillTarget[]>("agent_skill_remove");
+export const agentExe = () => invoke<string>("agent_exe");
 
 /** Boîte mail de dev : serveur SMTP local (localhost:1025). */
 export interface MailSummary {
