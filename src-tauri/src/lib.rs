@@ -6,6 +6,7 @@ mod devmail;
 mod dumps;
 mod sqllog;
 mod routes;
+mod testrun;
 mod webhooks;
 mod setup;
 mod supabase;
@@ -159,6 +160,8 @@ pub fn run() {
             routes::project_routes,
             setup::project_env_missing,
             setup::project_env_complete,
+            testrun::project_test_runners,
+            testrun::project_tests,
             webhooks::webhooks_start,
             webhooks::webhooks_stop,
             webhooks::webhooks_state,

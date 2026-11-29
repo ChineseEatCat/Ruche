@@ -268,6 +268,19 @@ export const projectGitSync = (id: string, action: "pull" | "pull-merge" | "push
 export const projectDepsStatus = (id: string) => invoke<string[]>("project_deps_status", { id });
 export const projectEnvMissing = (id: string) => invoke<string[]>("project_env_missing", { id });
 export const projectEnvComplete = (id: string) => invoke<string[]>("project_env_complete", { id });
+export interface TestCase {
+  /** Chemin absolu. */
+  file: string;
+  suite: string;
+  name: string;
+  id: string;
+  status: "passed" | "failed" | "skipped";
+  message: string;
+  line: number | null;
+  ms: number;
+}
+export const projectTestRunners = (id: string) => invoke<string[]>("project_test_runners", { id });
+export const projectTests = (id: string, runner: string, only: [string, string][] = []) => invoke<TestCase[]>("project_tests", { id, runner, only });
 export const projectInstallDeps = (id: string, tool: string) => invoke<void>("project_install_deps", { id, tool });
 export const projectsPending = () => invoke<Pending[]>("projects_pending");
 export const quitCancel = () => invoke<void>("quit_cancel");

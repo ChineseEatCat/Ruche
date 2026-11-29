@@ -1,4 +1,5 @@
 import { projectGitSync } from "../../lib/tauri";
+import { testsAfterPull } from "./tests";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ArrowDown, ArrowUp, GitBranch, GitCommitHorizontal, Plus, RefreshCw } from "lucide-react";
@@ -180,7 +181,7 @@ export default function GitPanel({ p, reload }: { p: Project; reload: () => void
           className={btn}
           disabled={!!busy}
           title={diverged ? "Ta branche et le dépôt distant ont chacun des commits : Pull les fusionne (conflits éventuels à régler ci-dessous)" : "Récupérer les commits du dépôt distant (avance rapide)"}
-          onClick={() => act("pull", () => projectGitSync(p.id, diverged ? "pull-merge" : "pull"), (r) => String(r))}
+          onClick={() => act("pull", () => projectGitSync(p.id, diverged ? "pull-merge" : "pull"), (r) => String(r)).then((ok) => void (ok && testsAfterPull(p)))}
         >
           <ArrowDown size={14} />
           {busy === "pull" ? "…" : diverged ? "Pull (fusion)" : "Pull"}

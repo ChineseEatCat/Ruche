@@ -4,6 +4,7 @@ import { setState, toast, useApp } from "../../lib/store";
 import { killPortOwner, nodeDownload, projectEnvComplete, projectGitSync, projectInstallDeps, projectUpdate, type NodeCheck, type Project } from "../../lib/tauri";
 import { DownloadProgress, NODE_SOURCES, useDownloadProgress } from "../services/ServiceCards";
 import { launchProject, projectFields } from "./projects";
+import { testsAfterPull } from "./tests";
 
 const btn =
   "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40";
@@ -129,7 +130,7 @@ export function LaunchCheck() {
     title = `${p.name} n'est pas à jour`;
     body = `Le dépôt distant a ${check.behind} commit${check.behind > 1 ? "s" : ""} que tu n'as pas encore récupéré${check.behind > 1 ? "s" : ""}.`;
     skipLabel = "Lancer sans pull";
-    action = { label: "Pull puis lancer", busy: "Pull…", run: () => projectGitSync(p.id, "pull").then(toast) };
+    action = { label: "Pull puis lancer", busy: "Pull…", run: () => projectGitSync(p.id, "pull").then((r) => (toast(r), void testsAfterPull(p))) };
   } else if (check.kind === "deps") {
     title = "Dépendances à mettre à jour";
     body = (

@@ -22,6 +22,7 @@ import GitTools from "./GitTools";
 import DumpsCard from "./DumpsCard";
 import SqlLogCard from "./SqlLogCard";
 import RoutesCard from "./RoutesCard";
+import TestsCard from "./TestsCard";
 import { copyLink, share } from "../services/tunnels";
 import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
@@ -1389,9 +1390,10 @@ function ProjectDetail({ p }: { p: Project }) {
       <DeadlinesCard p={p} />
 
       {info?.git && <ContributorsCard key={`contributors-${p.id}`} p={p} />}
-{["symfony", "laravel"].includes(info?.kind ?? p.kind) && <RoutesCard key={`routes-${p.id}`} p={p} />}
-{["symfony", "laravel"].includes(info?.kind ?? p.kind) && <DumpsCard key={`dumps-${p.id}`} p={p} />}
-{p.database && dbDriver === "mysql" && <SqlLogCard key={`sqllog-${p.id}`} p={p} />}
+      <TestsCard key={`tests-${p.id}`} p={p} />
+      {["symfony", "laravel"].includes(info?.kind ?? p.kind) && <RoutesCard key={`routes-${p.id}`} p={p} />}
+      {["symfony", "laravel"].includes(info?.kind ?? p.kind) && <DumpsCard key={`dumps-${p.id}`} p={p} />}
+      {p.database && dbDriver === "mysql" && <SqlLogCard key={`sqllog-${p.id}`} p={p} />}
 
       <div className="grid gap-4 grid-cols-2 max-[1100px]:grid-cols-1">
         <DeliveryCard key={`delivery-${p.id}`} p={p} hasDb={hasDb} />
