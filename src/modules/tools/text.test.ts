@@ -7,7 +7,7 @@ test("compare deux textes ligne à ligne", () => {
   const d = diffLines("a\nb\nc\nd", "a\nB\nc\nd\ne")!;
   assert.deepEqual(
     d.map((l) => l.kind + l.text),
-    [" a", "+B", "-b", " c", " d", "+e"],
+    [" a", "-b", "+B", " c", " d", "+e"],
   );
   assert.equal(d.find((l) => l.text === "e")?.b, 5);
   assert.ok(diffLines("x", "x")!.every((l) => l.kind === " "));

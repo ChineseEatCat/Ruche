@@ -80,7 +80,7 @@ fn parse(text: &str, current_db: &mut Option<String>) -> Vec<Query> {
             }
         } else if let Some(rest) = line.strip_prefix("# Query_time:") {
             if let Some(e) = q.as_mut() {
-                e.ms = rest.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) * 1000.0;
+                e.ms = rest.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()).map_or(0.0, |s| (s * 1_000_000.0).round() / 1000.0);
                 e.rows = line.split("Rows_sent:").nth(1).and_then(|r| r.split_whitespace().next()).and_then(|v| v.parse().ok()).unwrap_or(0);
             }
         } else if line.starts_with('#') {

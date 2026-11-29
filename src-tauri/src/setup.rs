@@ -98,6 +98,9 @@ pub fn project_import_zip(app: AppHandle, profile_id: String) -> Result<Option<P
     projects::add_dir(&app, profile_id, &dir).map(Some)
 }
 
+/// « Fichier introuvable » en créant un dossier qui existe : Windows Defender bloque l'écriture (Documents, Bureau…).
+const BLOCKED: &str = " (dossier protégé par l'Accès contrôlé aux dossiers de Windows ? Choisis un autre dossier ou autorise Ruche dans Sécurité Windows)";
+
 /// Nouveau projet depuis un modèle : Symfony (webapp), Laravel, Vite (React / Vue en TypeScript) ou PHP simple,
 /// créé dans un dossier choisi puis relié. Le reste (.env, base, adresse, Git) suit dans la fenêtre d'installation.
 #[tauri::command(async)]
@@ -127,9 +130,10 @@ pub fn project_create(app: AppHandle, profile_id: String, template: String, name
     });
     let made = (|| {
         if template == "php" {
-            fs::create_dir_all(dir.join("public")).map_err(|e| e.to_string())?;
-            fs::write(dir.join(r"public\index.php"), "<?php\n\necho 'Bonjour !';\n").map_err(|e| e.to_string())?;
-            return fs::write(dir.join(".gitignore"), "/vendor/\n.env\n").map_err(|e| e.to_string());
+            let err = |e: io::Error| format!("{} : {e}{}", dir.display(), if e.raw_os_error() == Some(2) { BLOCKED } else { "" });
+            fs::create_dir_all(dir.join("public")).map_err(err)?;
+            fs::write(dir.join(r"public\index.php"), "<?php\n\necho 'Bonjour !';\n").map_err(err)?;
+            return fs::write(dir.join(".gitignore"), "/vendor/\n.env\n").map_err(err);
         }
         for (i, args) in steps.iter().enumerate() {
             let mut cmd = Command::new("cmd.exe");

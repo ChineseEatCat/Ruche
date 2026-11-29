@@ -926,7 +926,7 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
           <button
             className="text-[13px] font-semibold text-text-2 hover:text-text"
             title="Écrit services, versions de PHP et Node, adresse et nom de base dans ruche.json : à commiter, Ruche le suit à l'installation chez les autres"
-            onClick={() => projectRucheWrite(p.id).then((f) => toast(`${f} écrit : à commiter.`), (e) => toast(String(e)))}
+            onClick={() => projectRucheWrite(p.id).then((f) => { toast(`${f} écrit : à commiter.`); window.dispatchEvent(new Event("ruche-git")); }, (e) => toast(String(e)))}
           >
             Écrire ruche.json
           </button>

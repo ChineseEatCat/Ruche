@@ -103,10 +103,10 @@ fn apache_conf(projects: &[Project], port: u16, fcgi: &[(PathBuf, u16)], tls: Tl
         let root = ap(&doc_root(p));
         let host = p.host.as_deref().unwrap_or_default();
         let body = match p.proxy_port {
-            // Serveur Node : Host d'origine non transmis (Vite refuse les noms inconnus), websockets du rechargement à chaud
+            // Serveur Node : localhost (Vite n'écoute souvent que sur ::1, d'autres sur 127.0.0.1), Host d'origine non transmis (Vite refuse les noms inconnus), websockets du rechargement à chaud
             // relayés (`upgrade=websocket` : Apache 2.4.47 ou plus récent)
             Some(port) => format!(
-                "  ServerName {host}\n  <Location \"/\">\n    Require local\n  </Location>\n  ProxyPass \"/\" \"http://127.0.0.1:{port}/\" upgrade=websocket\n  ProxyPassReverse \"/\" \"http://127.0.0.1:{port}/\"\n"
+                "  ServerName {host}\n  <Location \"/\">\n    Require local\n  </Location>\n  ProxyPass \"/\" \"http://localhost:{port}/\" upgrade=websocket\n  ProxyPassReverse \"/\" \"http://localhost:{port}/\"\n"
             ),
             None => format!("  ServerName {host}\n  DocumentRoot \"{root}\"\n  <Directory \"{root}\">\n    Options +Indexes +FollowSymLinks\n    AllowOverride All\n    Require local\n  </Directory>\n"),
         };
@@ -465,7 +465,7 @@ mod tests {
         let mut node = project("C:/app", Some("app.test"), None);
         node.proxy_port = Some(5173);
         let conf = apache_conf(&[node], 80, &[], None);
-        assert!(conf.contains("ProxyPass \"/\" \"http://127.0.0.1:5173/\" upgrade=websocket") && conf.contains("mod_proxy_http.so") && !conf.contains("DocumentRoot"));
+        assert!(conf.contains("ProxyPass \"/\" \"http://localhost:5173/\" upgrade=websocket") && conf.contains("mod_proxy_http.so") && !conf.contains("DocumentRoot"));
     }
 
     /// Avec l'openssl et l'Apache de WAMP : autorité, certificat de demo.test vérifié, conf SSL acceptée par httpd -t.
@@ -489,6 +489,37 @@ mod tests {
         fs::write(&conf, apache_conf(&[project(site.to_str().unwrap(), Some("demo.test"), None)], 80, &[], Some(&tls))).unwrap();
         let t = Command::new(apache.join(r"bin\httpd.exe")).args(["-t", "-c", &format!("Include \"{}\"", ap(&conf))]).current_dir(apache).output().unwrap();
         assert!(t.status.success(), "{}", String::from_utf8_lossy(&t.stderr));
+    }
+
+    /// Avec le WAMP de ce PC et un serveur Vite sur 5173 : app.test renvoie la page de Vite et accepte le websocket
+    /// du rechargement à chaud. Port 80 libre requis.
+    #[test]
+    #[ignore]
+    fn real_apache_proxy() {
+        let apache = Path::new(r"C:\wamp64\bin\apache\apache2.4.62.1");
+        let dir = std::env::temp_dir().join("ruche-vhost-proxy");
+        fs::create_dir_all(&dir).unwrap();
+        let mut node = project(dir.to_str().unwrap(), Some("app.test"), None);
+        node.proxy_port = Some(5173);
+        let conf = dir.join("ruche.conf");
+        fs::write(&conf, apache_conf(&[node], 80, &[], None)).unwrap();
+        let include = format!("Include \"{}\"", ap(&conf));
+        let httpd = apache.join(r"bin\httpd.exe");
+        let mut web = Command::new(&httpd).args(["-c", &include]).current_dir(apache).spawn().unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let curl = |args: &[&str]| {
+            let o = Command::new("curl.exe").args(["-s", "-i", "--max-time", "3", "-H", "Host: app.test"]).args(args).arg("http://127.0.0.1/").output().unwrap();
+            String::from_utf8_lossy(&o.stdout).to_string()
+        };
+        let page = curl(&[]);
+        let ws = curl(&[
+            "--http1.1", "-N", "-H", "Connection: Upgrade", "-H", "Upgrade: websocket", "-H", "Sec-WebSocket-Version: 13",
+            "-H", "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==", "-H", "Sec-WebSocket-Protocol: vite-hmr",
+        ]);
+        let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &web.id().to_string()]).output();
+        let _ = web.wait();
+        assert!(page.starts_with("HTTP/1.1 200") && page.contains("/@vite/client"), "page : {page}");
+        assert!(ws.starts_with("HTTP/1.1 101"), "websocket : {ws}");
     }
 
     /// Avec le WAMP de ce PC : Apache (mod_php 8.x) sert demo.test avec PHP 7.4 en FastCGI. Port 80 libre requis.

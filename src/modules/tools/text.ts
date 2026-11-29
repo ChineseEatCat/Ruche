@@ -41,12 +41,13 @@ export function diffLines(left: string, right: string): DiffLine[] | null {
       out.push({ kind: " ", text: a[start + i], a: start + i + 1, b: start + j + 1 });
       i++;
       j++;
-    } else if (j < m && (i === n || lcs[i * w + j + 1] >= lcs[(i + 1) * w + j])) {
-      out.push({ kind: "+", text: b[start + j], b: start + j + 1 });
-      j++;
-    } else {
+    } else if (i < n && (j === m || lcs[(i + 1) * w + j] >= lcs[i * w + j + 1])) {
+      // suppression avant ajout, comme git diff
       out.push({ kind: "-", text: a[start + i], a: start + i + 1 });
       i++;
+    } else {
+      out.push({ kind: "+", text: b[start + j], b: start + j + 1 });
+      j++;
     }
   }
   for (let k = 0; k < a.length - endA; k++) out.push({ kind: " ", text: a[endA + k], a: endA + k + 1, b: endB + k + 1 });
