@@ -482,6 +482,9 @@ export interface EnvInit {
   changed: string[];
 }
 export const projectImportGit = (profileId: string, url: string) => invoke<Project | null>("project_import_git", { profileId, url });
+export type ProjectTemplate = "symfony" | "laravel" | "react" | "vue" | "php";
+export const projectCreate = (profileId: string, template: ProjectTemplate, name: string) => invoke<Project | null>("project_create", { profileId, template, name });
+export const projectGitInit = (id: string) => invoke<string>("project_git_init", { id });
 export const projectImportZip = (profileId: string) => invoke<Project | null>("project_import_zip", { profileId });
 export const projectEnvInit = (id: string, server: string | null) => invoke<EnvInit>("project_env_init", { id, server });
 export const projectMissingDeps = (id: string) => invoke<string[]>("project_missing_deps", { id });

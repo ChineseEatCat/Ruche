@@ -231,6 +231,8 @@ pub fn run() {
             gitops::project_git_commit,
             gitops::project_git_sync,
             gitops::project_git_checkout,
+            gitops::project_git_init,
+            setup::project_create,
             gitops::project_git_conflicts,
             gitops::project_git_resolve,
             gitops::project_git_operation,

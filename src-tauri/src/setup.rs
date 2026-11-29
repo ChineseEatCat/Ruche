@@ -98,6 +98,61 @@ pub fn project_import_zip(app: AppHandle, profile_id: String) -> Result<Option<P
     projects::add_dir(&app, profile_id, &dir).map(Some)
 }
 
+/// Nouveau projet depuis un modèle : Symfony (webapp), Laravel, Vite (React / Vue en TypeScript) ou PHP simple,
+/// créé dans un dossier choisi puis relié. Le reste (.env, base, adresse, Git) suit dans la fenêtre d'installation.
+#[tauri::command(async)]
+pub fn project_create(app: AppHandle, profile_id: String, template: String, name: String) -> Result<Option<Project>, String> {
+    if folder_name(&name).as_deref() != Some(name.as_str()) {
+        return Err("nom invalide : lettres, chiffres, . _ - seulement".into());
+    }
+    let steps: Vec<Vec<&str>> = match template.as_str() {
+        "symfony" => vec![vec!["composer", "create-project", "symfony/skeleton", &name, "--no-interaction"], vec!["composer", "require", "webapp", "--no-interaction"]],
+        "laravel" => vec![vec!["composer", "create-project", "laravel/laravel", &name, "--no-interaction"]],
+        "react" | "vue" => {
+            let t = if template == "react" { "react-ts" } else { "vue-ts" };
+            vec![vec!["npm", "create", "vite@latest", &name, "--", "--template", t, "--no-interactive"]]
+        }
+        "php" => Vec::new(),
+        _ => return Err("modèle inconnu".into()),
+    };
+    let Some(parent) = pick_parent(&app)? else { return Ok(None) };
+    let dir = parent.join(&name);
+    if dir.exists() {
+        return Err(format!("{} existe déjà", dir.display()));
+    }
+    // PHP de Ruche devant le PATH : celui que composer utilisera
+    let path = php_exe(&app, None).and_then(|php| {
+        let rest = std::env::var_os("PATH").unwrap_or_default();
+        std::env::join_paths(php.parent().map(Path::to_path_buf).into_iter().chain(std::env::split_paths(&rest))).ok()
+    });
+    let made = (|| {
+        if template == "php" {
+            fs::create_dir_all(dir.join("public")).map_err(|e| e.to_string())?;
+            fs::write(dir.join(r"public\index.php"), "<?php\n\necho 'Bonjour !';\n").map_err(|e| e.to_string())?;
+            return fs::write(dir.join(".gitignore"), "/vendor/\n.env\n").map_err(|e| e.to_string());
+        }
+        for (i, args) in steps.iter().enumerate() {
+            let mut cmd = Command::new("cmd.exe");
+            // Arguments fixes et nom validé (aucun caractère interprété par cmd)
+            cmd.args(["/D", "/C"]).args(args).current_dir(if i == 0 { &parent } else { &dir }).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).env("NO_COLOR", "1");
+            if let Some(p) = &path {
+                cmd.env("PATH", p);
+            }
+            let out = cmd.output().map_err(|e| format!("{} : {e}", args[0]))?;
+            if !out.status.success() {
+                return Err(format!("{} {} : {}", args[0], args[1], last_lines(&[out.stderr, out.stdout].concat(), 3)));
+            }
+        }
+        Ok(())
+    })();
+    if let Err(e) = made {
+        // Dossier créé par cette commande seulement (il n'existait pas)
+        let _ = fs::remove_dir_all(&dir);
+        return Err(e);
+    }
+    projects::add_dir(&app, profile_id, &dir).map(Some)
+}
+
 /// Extrait `zip` dans `dest`. Un dossier racine unique (`projet/…`) est retiré.
 /// Chemins hors de `dest` (`../`, absolus) ignorés ; dossiers `__MACOSX` ignorés.
 fn extract(zip: &Path, dest: &Path) -> Result<(), String> {

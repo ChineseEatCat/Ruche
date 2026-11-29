@@ -1,19 +1,27 @@
 import { useMemo, useState } from "react";
-import { CheckCircle2, Circle, FileArchive, FolderOpen, GitBranch, Loader2, MinusCircle, X, XCircle } from "lucide-react";
+import { CheckCircle2, Circle, FileArchive, FolderOpen, GitBranch, LayoutTemplate, Loader2, MinusCircle, X, XCircle } from "lucide-react";
 import { getState, navigate, toast, useApp } from "../../lib/store";
 import {
   dbCreateDatabase, dbFill, dbFillTables, projectAdd, projectEnvDb, projectEnvInit, projectImportGit, projectImportZip, projectInstallDeps, projectMigrate,
-  projectMissingDeps, projectDepsStatus, type Project,
+  projectMissingDeps, projectDepsStatus, projectCreate, projectGitInit, projectUpdate, vhostsApply, type Project, type ProjectTemplate,
 } from "../../lib/tauri";
 import { isLocal, loadDatabases, profileConnections } from "../databases/databases";
-import { loadProjects } from "./projects";
+import { loadProjects, projectFields } from "./projects";
 
 const btn = "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40";
 const primary = `${btn} border-accent bg-accent text-white hover:bg-accent hover:brightness-110`;
 const input = "h-[34px] px-3 rounded-[8px] border border-border bg-bg text-text outline-none focus:border-border-strong min-w-0";
 const seg = (on: boolean) => `flex-1 h-[34px] inline-flex items-center justify-center gap-2 rounded-[8px] border text-[13.5px] ${on ? "border-accent bg-accent-soft text-text" : "border-border text-text-2 hover:text-text"}`;
 
-type Source = "git" | "zip" | "folder";
+type Source = "template" | "git" | "zip" | "folder";
+
+const TEMPLATES: { id: ProjectTemplate; name: string; detail: string; php: boolean }[] = [
+  { id: "symfony", name: "Symfony", detail: "webapp : Twig, Doctrine, formulaires", php: true },
+  { id: "laravel", name: "Laravel", detail: "avec ses migrations de départ", php: true },
+  { id: "react", name: "React", detail: "Vite + TypeScript", php: false },
+  { id: "vue", name: "Vue", detail: "Vite + TypeScript", php: false },
+  { id: "php", name: "PHP simple", detail: "public/index.php", php: true },
+];
 type Status = "wait" | "run" | "ok" | "skip" | "error";
 interface Step {
   id: string;
@@ -29,6 +37,8 @@ const STEPS: { id: string; label: string }[] = [
   { id: "db", label: "Base de données" },
   { id: "migrate", label: "Migrations" },
   { id: "fill", label: "Données de test" },
+  { id: "host", label: "Adresse locale" },
+  { id: "repo", label: "Dépôt Git" },
 ];
 
 const ICONS: Record<Status, React.ReactNode> = {
@@ -50,6 +60,12 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
   const [deps, setDeps] = useState(true);
   const [migrate, setMigrate] = useState(true);
   const [fill, setFill] = useState(false);
+  const [template, setTemplate] = useState<ProjectTemplate>("symfony");
+  const [name, setName] = useState("");
+  const [host, setHost] = useState(true);
+  const [repo, setRepo] = useState(true);
+  const tpl = TEMPLATES.find((t) => t.id === template)!;
+  const validName = /^[a-z0-9][a-z0-9._-]*$/.test(name);
   const [steps, setSteps] = useState<Step[] | null>(null);
   const [project, setProject] = useState<Project | null>(null);
   const running = !!steps && steps.some((x) => x.status === "run");
@@ -57,12 +73,20 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
   const set = (id: string, status: Status, detail?: string) => setSteps((list) => list && list.map((x) => (x.id === id ? { ...x, status, detail } : x)));
 
   const run = async () => {
-    setSteps(STEPS.map((x) => ({ ...x, status: "wait" })));
+    setSteps(STEPS.filter((x) => source === "template" || (x.id !== "host" && x.id !== "repo")).map((x) => ({ ...x, status: "wait" })));
     set("get", "run");
     let p: Project | null;
     try {
       const profile = getState().activeProfile;
-      p = source === "git" ? await projectImportGit(profile, url) : source === "zip" ? await projectImportZip(profile) : await projectAdd(profile);
+      if (source === "template") set("get", "run", `Création du projet ${tpl.name} (peut prendre quelques minutes)…`);
+      p =
+        source === "template"
+          ? await projectCreate(profile, template, name)
+          : source === "git"
+            ? await projectImportGit(profile, url)
+            : source === "zip"
+              ? await projectImportZip(profile)
+              : await projectAdd(profile);
     } catch (e) {
       set("get", "error", String(e));
       return;
@@ -130,6 +154,31 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
         set("fill", "error", String(e));
       }
     } else set("fill", "skip", fill ? "Pas de base" : "Non demandé");
+    if (source !== "template") return;
+
+    if (host && tpl.php) {
+      set("host", "run");
+      try {
+        const fresh = getState().projects.find((x) => x.id === p.id) ?? p;
+        const port = getState().servicesConfig?.services.find((x) => x.kind === "apache")?.port ?? 80;
+        const address = `${name.replace(/[._]/g, "-")}.test`;
+        await projectUpdate(p.id, { ...projectFields(fresh), host: address, localUrl: `http://${address}${port === 80 ? "" : `:${port}`}` });
+        await loadProjects();
+        await vhostsApply();
+        set("host", "ok", address);
+      } catch (e) {
+        set("host", "error", String(e));
+      }
+    } else set("host", "skip", tpl.php ? "Non demandé" : "Projet Node : adresse à régler dans la fiche");
+
+    if (repo) {
+      set("repo", "run");
+      try {
+        set("repo", "ok", await projectGitInit(p.id));
+      } catch (e) {
+        set("repo", "error", String(e));
+      }
+    } else set("repo", "skip", "Non demandé");
   };
 
   const done = !!steps && !running && !!project;
@@ -151,6 +200,10 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
         {!steps ? (
           <>
             <div className="flex gap-2">
+              <button className={seg(source === "template")} onClick={() => setSource("template")}>
+                <LayoutTemplate size={15} />
+                Nouveau
+              </button>
               <button className={seg(source === "git")} onClick={() => setSource("git")}>
                 <GitBranch size={15} />
                 Dépôt Git
@@ -164,7 +217,24 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
                 Dossier
               </button>
             </div>
-            {source === "git" ? (
+            {source === "template" ? (
+              <>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {TEMPLATES.map((t) => (
+                    <button key={t.id} className={`${seg(template === t.id)} h-auto py-2 flex-col gap-0.5`} title={t.detail} onClick={() => setTemplate(t.id)}>
+                      <span className="font-semibold">{t.name}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="flex items-center gap-2.5">
+                  <span className="w-[130px] text-[13px] text-text-2">Nom du dossier</span>
+                  <input className={`${input} flex-1`} autoFocus placeholder="mon-projet" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} />
+                </label>
+                <p className="text-[12.5px] text-text-3">
+                  {tpl.name} : {tpl.detail}. Ensuite, choisis le dossier parent.{name && !validName && " Nom : minuscules, chiffres, . _ - seulement."}
+                </p>
+              </>
+            ) : source === "git" ? (
               <input className={input} autoFocus placeholder="https://github.com/compte/projet.git" value={url} onChange={(e) => setUrl(e.target.value)} />
             ) : (
               <p className="text-[13px] text-text-3">{source === "zip" ? "Choisis l'archive, puis le dossier où l'extraire." : "Choisis le dossier du projet (déjà sur le PC)."}</p>
@@ -198,13 +268,25 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
                 <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} />
                 <span>Remplir la base de données de test (20 lignes par table)</span>
               </label>
+              {source === "template" && tpl.php && (
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input type="checkbox" checked={host} onChange={(e) => setHost(e.target.checked)} />
+                  <span>Adresse {name ? `${name.replace(/[._]/g, "-")}.test` : "nom.test"} (fenêtre administrateur pour le fichier hosts)</span>
+                </label>
+              )}
+              {source === "template" && (
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input type="checkbox" checked={repo} onChange={(e) => setRepo(e.target.checked)} />
+                  <span>Dépôt Git et premier commit</span>
+                </label>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button className={btn} onClick={onClose}>
                 Annuler
               </button>
-              <button className={primary} disabled={source === "git" && !url.trim()} onClick={() => run().catch((e) => toast(String(e)))}>
-                Installer
+              <button className={primary} disabled={(source === "git" && !url.trim()) || (source === "template" && !validName)} onClick={() => run().catch((e) => toast(String(e)))}>
+                {source === "template" ? "Créer" : "Installer"}
               </button>
             </div>
           </>

@@ -232,6 +232,19 @@ pub fn project_git_checkout(app: AppHandle, id: String, branch: String, create: 
     }
 }
 
+/// Nouveau projet : `git init` (branche main) et premier commit de tout le dossier (hors .gitignore).
+#[tauri::command(async)]
+pub fn project_git_init(app: AppHandle, id: String) -> Result<String, String> {
+    let dir = PathBuf::from(projects::find(&app, &id)?.path);
+    if dir.join(".git").exists() {
+        return Err("déjà un dépôt Git".into());
+    }
+    run(&dir, &["init", "-q", "-b", "main"])?;
+    run(&dir, &["add", "-A"])?;
+    run(&dir, &["commit", "-q", "-m", "Premier commit"])?;
+    run(&dir, &["log", "-1", "--format=%h %s"]).map(|s| s.trim().to_string())
+}
+
 // ---------- Conflits ----------
 
 /// Opération Git interrompue par un conflit : `merge`, `rebase`, `cherry-pick` ou `revert`.
