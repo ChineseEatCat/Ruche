@@ -170,12 +170,12 @@ export async function endWork(keep: string[] = []) {
 
 /** Id du script npm du projet dans les statuts et logs des processus suivis. */
 export const npmKey = (id: string) => `project:${id}`;
-export const isJavaScript = (script: string) => /(^|\/)(spring-boot:run|bootRun)$/.test(script);
-/** Commande de lancement affichée : `npm run dev`, Maven / Gradle pour Spring Boot, `client · npm run dev` pour un sous-dossier. */
+export const isJavaScript = (script: string) => /(^|\/)(spring-boot:run|bootRun|javafx:run)$/.test(script);
+/** Commande de lancement affichée : `npm run dev`, Maven / Gradle pour Spring Boot, JavaFX, `client · npm run dev` pour un sous-dossier. */
 export const runLabel = (script: string) => {
   const cut = script.indexOf("/");
   const name = script.slice(cut + 1);
-  const cmd = name === "bootRun" ? "Gradle : bootRun" : name === "spring-boot:run" ? "Maven : spring-boot:run" : `npm run ${name}`;
+  const cmd = name === "bootRun" ? "Gradle : bootRun" : name === "spring-boot:run" ? "Maven : spring-boot:run" : name === "javafx:run" ? "JavaFX" : `npm run ${name}`;
   return cut > 0 ? `${script.slice(0, cut)} · ${cmd}` : cmd;
 };
 

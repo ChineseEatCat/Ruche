@@ -1001,7 +1001,7 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
 
         <span className="text-text-2">{usesJava ? "Lancement" : "Commande npm"}</span>
         <select className={input} value={draft.npmScript ?? ""} onChange={(e) => set({ npmScript: e.target.value || null, extraScripts: draft.extraScripts.filter((x) => x !== e.target.value) })}>
-          <option value="">{scripts.length ? "Aucune" : usesJava ? "Aucune (pas de Spring Boot)" : "Aucune (pas de package.json)"}</option>
+          <option value="">{scripts.length ? "Aucune" : usesJava ? "Aucune (ni Spring Boot ni JavaFX)" : "Aucune (pas de package.json)"}</option>
           {scripts.map((sc) => (
             <option key={sc} value={sc}>
               {runLabel(sc)}

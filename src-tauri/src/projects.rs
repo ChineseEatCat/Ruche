@@ -168,7 +168,7 @@ fn detect_kind(dir: &Path) -> String {
 }
 
 /// Sous-dossiers directs où chercher un front ou un back (ni cachés, ni dépendances), triés.
-fn sub_dirs(dir: &Path) -> Vec<String> {
+pub(crate) fn sub_dirs(dir: &Path) -> Vec<String> {
     let mut out: Vec<String> = fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -230,20 +230,72 @@ fn local_url_for(dir: &Path, kind: &str, apache_port: u16) -> Option<String> {
     Some(url)
 }
 
-/// Lancement Spring Boot (projet sans package.json) : wrapper du projet (`mvnw.cmd`, `gradlew.bat`),
-/// sinon Maven / Gradle du PATH. (programme, argument fixe), jamais une commande venue du frontend.
+/// Lancement Spring Boot ou JavaFX (dossier sans package.json) : wrapper du dossier (`mvnw.cmd`, `gradlew.bat`),
+/// sinon Maven / Gradle du PATH. (programme, nom du lancement), jamais une commande venue du frontend.
+/// `javafx:run` est la tâche `run` sous Gradle.
 fn java_run(dir: &Path) -> Option<(&'static str, &'static str)> {
     if dir.join("package.json").exists() {
         return None;
     }
     let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
-    if read("pom.xml").contains("spring-boot") {
-        Some((if dir.join("mvnw.cmd").is_file() { "mvnw.cmd" } else { "mvn" }, "spring-boot:run"))
-    } else if (read("build.gradle") + &read("build.gradle.kts")).contains("org.springframework.boot") {
-        Some((if dir.join("gradlew.bat").is_file() { "gradlew.bat" } else { "gradle" }, "bootRun"))
+    let pom = read("pom.xml");
+    let gradle = read("build.gradle") + &read("build.gradle.kts");
+    let mvn = if dir.join("mvnw.cmd").is_file() { "mvnw.cmd" } else { "mvn" };
+    let gr = if dir.join("gradlew.bat").is_file() { "gradlew.bat" } else { "gradle" };
+    if pom.contains("spring-boot") {
+        Some((mvn, "spring-boot:run"))
+    } else if gradle.contains("org.springframework.boot") {
+        Some((gr, "bootRun"))
+    } else if pom.contains("javafx-maven-plugin") {
+        Some((mvn, "javafx:run"))
+    } else if gradle.contains("org.openjfx.javafxplugin") {
+        Some((gr, "javafx:run"))
     } else {
         None
     }
+}
+
+/// Port web d'un dossier lancé et s'il s'agit d'un front : Spring Boot (`server.port`), front Node (Vite, Next,
+/// Angular, port écrit dans les scripts), back Node (`PORT || 5000`, `.listen(3000`). JavaFX, Electron : aucun.
+fn web_port(dir: &Path) -> Option<(u16, bool)> {
+    if let Some((_, name)) = java_run(dir) {
+        return (name != "javafx:run").then(|| (spring_port(dir), false));
+    }
+    let pkg = fs::read_to_string(dir.join("package.json")).ok()?;
+    let has = |dep: &str| pkg.contains(&format!("\"{dep}\""));
+    if has("electron") {
+        return None;
+    }
+    let digits = |r: &str| r.trim_start_matches([' ', '=', ':', '(', '\'', '"']).split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<u16>().ok());
+    let flag = ["--port", " -p "].iter().find_map(|f| pkg.split(f).skip(1).find_map(digits));
+    let vite = || {
+        ["vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.mts"].iter().find_map(|f| fs::read_to_string(dir.join(f)).ok()).and_then(|t| t.split("port").skip(1).find_map(digits))
+    };
+    let front = if has("vite") {
+        Some(vite().unwrap_or(5173))
+    } else if has("next") || has("react-scripts") || has("nuxt") {
+        Some(3000)
+    } else if has("@angular/core") {
+        Some(4200)
+    } else if has("@vue/cli-service") {
+        Some(8080)
+    } else {
+        None
+    };
+    if let Some(port) = front {
+        return Some((flag.unwrap_or(port), true));
+    }
+    let back = ["index.js", "server.js", "app.js", "main.js", "src/index.js", "src/server.js", "src/app.js", "src/index.ts", "src/server.ts", "src/main.ts"]
+        .iter()
+        .filter_map(|f| fs::read_to_string(dir.join(f)).ok())
+        .find_map(|t| ["PORT || ", "PORT ?? ", ".listen("].iter().find_map(|k| t.split(k).skip(1).find_map(digits)));
+    flag.or(back).map(|p| (p, false))
+}
+
+/// Adresse ouverte au lancement : port du front s'il en a un, sinon celui du back.
+fn default_url(root: &Path, scripts: &[String]) -> Option<String> {
+    let ports: Vec<(u16, bool)> = scripts.iter().filter_map(|s| web_port(&script_dir(root, s).0)).collect();
+    ports.iter().find(|p| p.1).or(ports.first()).map(|(port, _)| format!("http://localhost:{port}"))
 }
 
 /// `server.port` de `application.properties` / `application.yml` (8080 par défaut), `${PORT:8081}` compris.
@@ -267,7 +319,7 @@ fn npm_scripts(dir: &Path) -> Vec<String> {
 }
 
 /// `client/dev` → (dossier `client` du projet, `dev`) ; `dev` → (dossier du projet, `dev`).
-fn script_dir(root: &Path, script: &str) -> (PathBuf, String) {
+pub(crate) fn script_dir(root: &Path, script: &str) -> (PathBuf, String) {
     match script.split_once('/') {
         Some((sub, name)) => (root.join(sub), name.to_string()),
         None => (root.to_path_buf(), script.to_string()),
@@ -275,7 +327,15 @@ fn script_dir(root: &Path, script: &str) -> (PathBuf, String) {
 }
 
 fn is_java_script(s: &str) -> bool {
-    s.ends_with("spring-boot:run") || s.ends_with("bootRun")
+    ["spring-boot:run", "bootRun", "javafx:run"].iter().any(|x| s.rsplit('/').next() == Some(x))
+}
+
+/// Dossier du Node.js du projet : celui du premier script npm lancé (front ou back), sinon la racine.
+fn node_dir(p: &Project) -> PathBuf {
+    match p.npm_script.iter().chain(&p.extra_scripts).find(|s| !is_java_script(s)) {
+        Some(s) => script_dir(Path::new(&p.path), s).0,
+        None => PathBuf::from(&p.path),
+    }
 }
 
 /// Dossier lancé par Maven / Gradle (racine ou sous-dossier du back), pour le JDK.
@@ -532,7 +592,7 @@ pub fn project_inspect(app: AppHandle, id: String) -> Result<ProjectInfo, String
     if !dir.is_dir() {
         return Ok(ProjectInfo { exists: false, kind: p.kind, git: None, readme: None, scripts: Vec::new(), node_spec: None, node_source: None, env_files: Vec::new(), java_spec: None });
     }
-    let spec = node::project_spec(dir);
+    let spec = node::project_spec(&node_dir(&p));
     Ok(ProjectInfo {
         exists: true,
         kind: detect_kind(dir),
@@ -921,7 +981,7 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
     let scripts = npm_scripts(dir);
     // Un lancement par dossier (back Spring Boot d'abord, puis `dev` ou `start`), les autres en plus
     let mut picks: Vec<String> = Vec::new();
-    for want in ["spring-boot:run", "bootRun", "dev", "start"] {
+    for want in ["spring-boot:run", "bootRun", "javafx:run", "dev", "start"] {
         for sc in &scripts {
             let (folder, name) = sc.rsplit_once('/').unwrap_or(("", sc));
             if name == want && !picks.iter().any(|x| x.rsplit_once('/').map_or("", |f| f.0) == folder) {
@@ -933,8 +993,8 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
         picks.clear();
     }
     let npm_script = picks.first().cloned();
-    // Spring Boot : adresse sur son port
-    let local_url = local_url.or_else(|| npm_script.as_ref().filter(|s| is_java_script(s)).map(|s| format!("http://localhost:{}", spring_port(&script_dir(dir, s).0))));
+    // Adresse du front lancé (Vite…), sinon du back (Spring Boot, Express)
+    let local_url = default_url(dir, &picks).or(local_url);
     let services = config.services.iter().filter(|s| wanted.contains(&s.id.as_str())).map(|s| s.id.clone()).take(2).collect();
     let project = Project {
         id: format!("{:x}", now() * 1000 + projects.len() as u64),
@@ -1030,6 +1090,7 @@ pub fn project_update(
     if containers.iter().any(|c| c.is_empty() || c.len() > 128 || !c.chars().all(|x| x.is_ascii_alphanumeric() || "_.-".contains(x))) {
         return Err("nom de conteneur invalide".into());
     }
+    let scripts_changed = p.npm_script != npm_script || p.extra_scripts != extra_scripts;
     p.containers = containers;
     p.database = database;
     p.npm_script = npm_script;
@@ -1044,8 +1105,10 @@ pub fn project_update(
     p.services = services;
     p.local_url = local_url;
     // Spring Boot lancé par Ruche sans adresse : celle de son port, pour attendre le démarrage et ouvrir la page
-    if let Some(sc) = p.npm_script.as_ref().filter(|s| p.local_url.is_none() && is_java_script(s)) {
-        p.local_url = Some(format!("http://localhost:{}", spring_port(&script_dir(Path::new(&p.path), sc).0)));
+    // Lancements changés et pas d'adresse : celle du front (sinon du back), pour attendre le démarrage et ouvrir la page
+    if p.local_url.is_none() && scripts_changed {
+        let scripts: Vec<String> = p.npm_script.iter().chain(&p.extra_scripts).cloned().collect();
+        p.local_url = default_url(Path::new(&p.path), &scripts);
     }
     // Type relu (projet ajouté avant la détection des sous-dossiers front / back)
     if Path::new(&p.path).is_dir() {
@@ -1117,7 +1180,7 @@ fn php_for(p: &Project) -> Option<PathBuf> {
 /// Version de Node.js du projet, parmi celles installées.
 
 fn node_for(p: &Project) -> Option<node::NodeInstall> {
-    let spec = node::project_spec(Path::new(&p.path));
+    let spec = node::project_spec(&node_dir(p));
     node::resolve(&node::installs(), spec.as_ref().map(|s| s.0.as_str()), p.node_version.as_deref())
 }
 
@@ -1137,7 +1200,7 @@ pub struct NodeCheck {
 #[tauri::command(async)]
 pub fn project_node(app: AppHandle, id: String) -> Result<NodeCheck, String> {
     let p = find(&app, &id)?;
-    let spec = node::project_spec(Path::new(&p.path));
+    let spec = node::project_spec(&node_dir(&p));
     let installed = node::installs();
     let resolved = node::resolve(&installed, spec.as_ref().map(|s| s.0.as_str()), p.node_version.as_deref());
     let candidate = if resolved.is_none() { node::candidate(spec.as_ref().map(|s| s.0.as_str())) } else { None };
@@ -1196,15 +1259,17 @@ fn run_script(app: &AppHandle, p: &Project, script: &str, id: &str) -> Result<()
     let label = match java_run(&dir).filter(|(_, arg)| *arg == name) {
         Some((exe, arg)) => {
             // Sortie sans couleurs ni barre de progression : lisible dans les logs
-            let plain = if arg == "bootRun" { "--console=plain" } else { "-B" };
+            let gradle = exe.starts_with("gradle");
+            let plain = if gradle { "--console=plain" } else { "-B" };
+            let task = if gradle && arg == "javafx:run" { "run" } else { arg };
             if exe.contains('.') {
                 // Wrapper du projet par son chemin complet (cmd ne cherche pas toujours dans le dossier courant)
                 cmd = Command::new(dir.join(exe));
-                cmd.args([plain, arg]);
+                cmd.args([plain, task]);
             } else {
-                cmd.args(["/D", "/C", exe, plain, arg]);
+                cmd.args(["/D", "/C", exe, plain, task]);
             }
-            format!("{exe} {arg}")
+            format!("{exe} {task}")
         }
         None => {
             cmd.args(["/D", "/C", "npm", "run", &name]);
@@ -1383,6 +1448,18 @@ mod tests {
         assert_eq!(scripts, ["client/build", "client/dev", "server/spring-boot:run"]);
         assert_eq!(script_dir(&mono, "client/dev"), (mono.join("client"), "dev".to_string()));
         assert!(valid_script("client/dev") && !valid_script("../x/dev") && !valid_script(".git/dev") && !valid_script("a b/dev"));
+        // Port du front d'abord, sinon du back ; JavaFX n'en a pas
+        fs::write(mono.join("client/vite.config.js"), "export default { server: { port: 3001 } }").unwrap();
+        assert_eq!(web_port(&mono.join("client")), Some((3001, true)));
+        assert_eq!(web_port(&mono.join("server")), Some((8080, false)));
+        assert_eq!(default_url(&mono, &["server/spring-boot:run".into(), "client/dev".into()]).as_deref(), Some("http://localhost:3001"));
+        fs::write(mono.join("server/package.json"), r#"{"scripts":{"dev":"nodemon index.js"}}"#).unwrap();
+        fs::write(mono.join("server/index.js"), "const PORT = process.env.PORT || 5000;\napp.listen(PORT);").unwrap();
+        fs::remove_file(mono.join("client/package.json")).unwrap();
+        fs::write(mono.join("client/pom.xml"), "<artifactId>javafx-maven-plugin</artifactId>").unwrap();
+        assert_eq!(java_run(&mono.join("client")), Some(("mvn", "javafx:run")));
+        assert_eq!(web_port(&mono.join("client")), None);
+        assert_eq!(default_url(&mono, &["client/javafx:run".into(), "server/dev".into()]).as_deref(), Some("http://localhost:5000"));
         let _ = fs::remove_dir_all(&mono);
         let _ = fs::remove_dir_all(&dir);
     }

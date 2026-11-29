@@ -34,19 +34,29 @@ pub struct TestCase {
 const PHPUNIT: &str = "vendor/phpunit/phpunit/phpunit";
 const VITEST: &str = "node_modules/vitest/vitest.mjs";
 
-/// Lanceurs de tests installés dans le projet.
+/// Lanceurs de tests installés dans le projet, puis dans ses sous-dossiers (front, back) : `client/vitest`.
 #[tauri::command(async)]
-pub fn project_test_runners(app: AppHandle, id: String) -> Result<Vec<&'static str>, String> {
-    let dir = projects::find(&app, &id)?.path;
-    let dir = Path::new(&dir);
-    Ok([("phpunit", PHPUNIT), ("vitest", VITEST)].into_iter().filter(|(_, f)| dir.join(f).is_file()).map(|(r, _)| r).collect())
+pub fn project_test_runners(app: AppHandle, id: String) -> Result<Vec<String>, String> {
+    let root = projects::find(&app, &id)?.path;
+    let root = Path::new(&root);
+    let found = |dir: &Path| [("phpunit", PHPUNIT), ("vitest", VITEST)].into_iter().filter(|(_, f)| dir.join(f).is_file()).map(|(r, _)| r.to_string()).collect::<Vec<_>>();
+    let mut out = found(root);
+    for sub in projects::sub_dirs(root) {
+        out.extend(found(&root.join(&sub)).into_iter().map(|r| format!("{sub}/{r}")));
+    }
+    Ok(out)
 }
 
 /// Lance les tests (tous, ou seulement `only` : couples fichier / identifiant d'une liste précédente).
 #[tauri::command(async)]
 pub fn project_tests(app: AppHandle, id: String, runner: String, only: Vec<(String, String)>) -> Result<Vec<TestCase>, String> {
     let p = projects::find(&app, &id)?;
-    let dir = Path::new(&p.path);
+    // `client/vitest` : tests d'un sous-dossier du projet
+    if runner.split_once('/').is_some_and(|(sub, _)| !projects::sub_dirs(Path::new(&p.path)).iter().any(|d| d == sub)) {
+        return Err("dossier inconnu".into());
+    }
+    let (dir, runner) = projects::script_dir(Path::new(&p.path), &runner);
+    let dir = dir.as_path();
     let report = std::env::temp_dir().join(format!("ruche-tests-{}-{}.txt", std::process::id(), id.replace(|c: char| !c.is_ascii_alphanumeric(), "")));
     let _ = fs::remove_file(&report);
     let mut cmd = match runner.as_str() {
@@ -67,7 +77,8 @@ pub fn project_tests(app: AppHandle, id: String, runner: String, only: Vec<(Stri
                 files.sort();
                 files.dedup();
                 // Filtre de fichier de Vitest : chemin relatif au projet, en `/`
-                c.arg("--").args(files.iter().map(|f| f.strip_prefix(p.path.as_str()).unwrap_or(f).trim_start_matches(['\\', '/']).replace('\\', "/")));
+                let base = dir.to_string_lossy();
+                c.arg("--").args(files.iter().map(|f| f.strip_prefix(base.as_ref()).unwrap_or(f).trim_start_matches(['\\', '/']).replace('\\', "/")));
             }
             c
         }

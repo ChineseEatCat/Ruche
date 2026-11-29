@@ -7,6 +7,8 @@ import { knownRuns, runTests } from "./tests";
 const label = "text-[11px] font-semibold uppercase tracking-[.06em] text-text-3";
 const small = "h-[28px] inline-flex items-center gap-1.5 px-2.5 rounded-[7px] text-[12.5px] font-semibold border border-border bg-surface hover:bg-surface-2 disabled:opacity-60";
 const NAMES: Record<string, string> = { phpunit: "PHPUnit", vitest: "Vitest" };
+/** `client/vitest` → `Vitest · client` (tests d'un sous-dossier front ou back). */
+const nameOf = (r: string) => r.replace(/^(?:(.+)\/)?(\w+)$/, (_, sub: string | undefined, n: string) => (NAMES[n] ?? n) + (sub ? ` · ${sub}` : ""));
 const ICON = {
   passed: <CircleCheck size={14} className="shrink-0 text-green" />,
   failed: <CircleX size={14} className="shrink-0 text-red" />,
@@ -64,7 +66,7 @@ export default function TestsCard({ p }: { p: Project }) {
         {runners.length > 1 &&
           runners.map((r) => (
             <button key={r} className={`${small} ${r === runner ? "bg-surface-2" : ""}`} onClick={() => pick(r)}>
-              {NAMES[r] ?? r}
+              {nameOf(r)}
             </button>
           ))}
         {!!failed.length && (
@@ -75,7 +77,7 @@ export default function TestsCard({ p }: { p: Project }) {
         )}
         <button className={small} disabled={busy} onClick={() => run()}>
           <Play size={13} className={busy ? "animate-pulse" : ""} />
-          {busy ? "Tests en cours…" : `Lancer ${NAMES[runner] ?? runner}`}
+          {busy ? "Tests en cours…" : `Lancer ${nameOf(runner)}`}
         </button>
       </div>
       {error ? (

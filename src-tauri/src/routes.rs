@@ -31,9 +31,11 @@ pub struct Route {
 pub fn project_routes(app: AppHandle, id: String) -> Result<Vec<Route>, String> {
     let p = projects::find(&app, &id)?;
     let dir = Path::new(&p.path);
-    // Spring Boot, Node.js : lues dans le code
+    // Spring Boot, Node.js : lues dans le code, les deux langages (back Java et front Node, ou l'inverse)
     if p.kind == "java" || p.kind == "node" {
-        return Ok(crate::routes_src::source_routes(dir, &p.kind));
+        let mut routes = crate::routes_src::source_routes(dir, "java");
+        routes.extend(crate::routes_src::source_routes(dir, "node"));
+        return Ok(routes);
     }
     let laravel = dir.join("artisan").is_file();
     let args: &[&str] = if laravel {
