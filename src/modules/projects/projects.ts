@@ -64,6 +64,7 @@ export const projectFields = (p: Project): ProjectFields => ({
   extraScripts: p.extraScripts ?? [],
   nodeVersion: p.nodeVersion ?? null,
   php: p.php ?? null,
+  java: p.java ?? null,
   host: p.host ?? null,
   proxyPort: p.proxyPort ?? null,
   database: p.database ?? null,
@@ -80,7 +81,7 @@ export type Checked = { pull?: boolean; deps?: boolean; env?: boolean; ports?: b
  */
 export async function launchProject(p: Project, done: Checked = {}) {
   // Script npm : la version de Node.js demandée doit être installée, sinon on demande quoi faire (NodePrompt)
-  if (p.npmScript && p.kind !== "java") {
+  if ([p.npmScript, ...p.extraScripts].some((sc) => sc && !isJavaScript(sc))) {
     try {
       const check = await projectNode(p.id);
       if (!check.resolved) return setState({ nodePrompt: { project: p, check } });
@@ -169,9 +170,14 @@ export async function endWork(keep: string[] = []) {
 
 /** Id du script npm du projet dans les statuts et logs des processus suivis. */
 export const npmKey = (id: string) => `project:${id}`;
-/** Commande de lancement affichée : `npm run dev`, ou Maven / Gradle pour un projet Spring Boot. */
-export const runLabel = (kind: string, script: string) =>
-  kind !== "java" ? `npm run ${script}` : `${script === "bootRun" ? "Gradle" : "Maven"} : ${script}`;
+export const isJavaScript = (script: string) => /(^|\/)(spring-boot:run|bootRun)$/.test(script);
+/** Commande de lancement affichée : `npm run dev`, Maven / Gradle pour Spring Boot, `client · npm run dev` pour un sous-dossier. */
+export const runLabel = (script: string) => {
+  const cut = script.indexOf("/");
+  const name = script.slice(cut + 1);
+  const cmd = name === "bootRun" ? "Gradle : bootRun" : name === "spring-boot:run" ? "Maven : spring-boot:run" : `npm run ${name}`;
+  return cut > 0 ? `${script.slice(0, cut)} · ${cmd}` : cmd;
+};
 
 /** Le script npm du projet tourne-t-il ? */
 export const npmRunning = (s: State, id: string) => s.serviceStatus.some((x) => x.id === npmKey(id) && x.state === "running");

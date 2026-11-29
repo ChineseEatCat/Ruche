@@ -172,6 +172,8 @@ export interface Project {
   nodeVersion: string | null;
   /** php.exe choisi ; null = celui du service PHP. */
   php: string | null;
+  /** JDK (JAVA_HOME) choisi ; null = celui de la version demandée par pom.xml / Gradle. */
+  java?: string | null;
   /** Adresse locale servie par Apache : mon-projet.test ou .local. */
   host: string | null;
   /** Port du serveur du projet (Vite, Next…) derrière l'adresse locale ; null = Apache sert le dossier. */
@@ -205,9 +207,11 @@ export interface ProjectInfo {
   nodeSource: string | null;
   /** Fichiers .env* à la racine du projet. */
   envFiles: string[];
+  /** Version majeure de Java demandée par le projet ou son back. */
+  javaSpec: number | null;
 }
 
-export type ProjectFields = Pick<Project, "name" | "editor" | "services" | "localUrl" | "npmScript" | "extraScripts" | "nodeVersion" | "php" | "host" | "proxyPort" | "database" | "containers" | "profileIds">;
+export type ProjectFields = Pick<Project, "name" | "editor" | "services" | "localUrl" | "npmScript" | "extraScripts" | "nodeVersion" | "php" | "java" | "host" | "proxyPort" | "database" | "containers" | "profileIds">;
 
 /** Part d'un auteur dans un projet de groupe. */
 export interface Contributor {
@@ -335,6 +339,11 @@ export interface NodeCheck {
 }
 
 export const nodeInstalls = () => invoke<NodeInstall[]>("node_installs");
+export interface Jdk {
+  version: string;
+  home: string;
+}
+export const javaInstalls = () => invoke<Jdk[]>("java_installs");
 export const nodeDownload = (version: string) => invoke<NodeInstall[]>("node_download", { version });
 export const nodeRemove = (version: string) => invoke<NodeInstall[]>("node_remove", { version });
 export const projectNode = (id: string) => invoke<NodeCheck>("project_node", { id });

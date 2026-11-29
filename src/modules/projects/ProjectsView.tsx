@@ -3,9 +3,9 @@ import {
   AlertTriangle, Bug, Download, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Lock, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { getState, navigate, setState, toast, useApp } from "../../lib/store";
-import { projectRucheWrite, projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, httpsStatus, httpsEnable, httpsDisable, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
+import { projectRucheWrite, projectLogs, projectLogTail, dockerContainers, nodeInstalls, javaInstalls, type Jdk, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, httpsStatus, httpsEnable, httpsDisable, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
 import {
-  addProject, ago, installedEditors, projectFields as fields, KIND_LABELS, launchProject, npmKey, npmRunning, runLabel, restartProject, stopProject, openEditor, openFolder, profileProjects,
+  addProject, ago, installedEditors, projectFields as fields, KIND_LABELS, launchProject, npmKey, npmRunning, runLabel, isJavaScript, restartProject, stopProject, openEditor, openFolder, profileProjects,
 } from "./projects";
 import { NODE_SOURCES } from "../services/ServiceCards";
 import { loadLogs } from "../services/services";
@@ -869,6 +869,7 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
   const scripts = info?.scripts ?? [];
   const [nodes, setNodes] = useState<NodeInstall[]>([]);
   const [phps, setPhps] = useState<Install[]>([]);
+  const [jdks, setJdks] = useState<Jdk[]>([]);
   const services = useApp((s) => s.servicesConfig?.services) ?? [];
   const profiles = useApp((s) => s.profiles);
   const s = useApp((s) => s);
@@ -883,7 +884,13 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
     installedEditors().then(setEditors).catch(() => {});
     nodeInstalls().then(setNodes).catch(() => {});
     serviceInstalls("php").then(setPhps).catch(() => {});
+    javaInstalls().then(setJdks).catch(() => {});
   }, []);
+  // Lignes Node.js / PHP / Java seulement si le projet (ou son front / back) s'en sert
+  const usesJava = p.kind === "java" || scripts.some(isJavaScript);
+  const usesNode = p.kind === "node" || scripts.some((sc) => !isJavaScript(sc));
+  const usesPhp =
+    ["php", "symfony", "laravel"].includes(p.kind) || !!draft.php || services.some((x) => draft.services.includes(x.id) && (x.kind === "apache" || x.kind === "php"));
 
   const apachePort = services.find((x) => x.kind === "apache")?.port ?? 80;
   const urlFor = (host: string) => `http://${host}${apachePort === 80 ? "" : `:${apachePort}`}`;
@@ -992,18 +999,18 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
           onChange={(e) => set({ localUrl: e.target.value || null })}
         />
 
-        <span className="text-text-2">{p.kind === "java" ? "Lancement" : "Commande npm"}</span>
+        <span className="text-text-2">{usesJava ? "Lancement" : "Commande npm"}</span>
         <select className={input} value={draft.npmScript ?? ""} onChange={(e) => set({ npmScript: e.target.value || null, extraScripts: draft.extraScripts.filter((x) => x !== e.target.value) })}>
-          <option value="">{scripts.length ? "Aucune" : p.kind === "java" ? "Aucune (pas de Spring Boot)" : "Aucune (pas de package.json)"}</option>
+          <option value="">{scripts.length ? "Aucune" : usesJava ? "Aucune (pas de Spring Boot)" : "Aucune (pas de package.json)"}</option>
           {scripts.map((sc) => (
             <option key={sc} value={sc}>
-              {runLabel(p.kind, sc)}
+              {runLabel(sc)}
             </option>
           ))}
-          {draft.npmScript && !scripts.includes(draft.npmScript) && <option value={draft.npmScript}>{runLabel(p.kind, draft.npmScript)} (introuvable)</option>}
+          {draft.npmScript && !scripts.includes(draft.npmScript) && <option value={draft.npmScript}>{runLabel(draft.npmScript)} (introuvable)</option>}
         </select>
 
-        {p.kind !== "java" && scripts.some((sc) => sc !== draft.npmScript) && (
+        {scripts.some((sc) => sc !== draft.npmScript) && (
           <>
             <span className="text-text-2 self-start mt-1.5">En plus</span>
             <div className="flex flex-wrap gap-1.5">
@@ -1016,14 +1023,14 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
                     className={chip(draft.extraScripts.includes(sc))}
                     onClick={() => set({ extraScripts: toggle(draft.extraScripts, sc) })}
                   >
-                    npm run {sc}
+                    {runLabel(sc)}
                   </button>
                 ))}
             </div>
           </>
         )}
 
-        {(scripts.length > 0 || p.kind === "node") && (
+        {usesNode && (
           <>
             <span className="text-text-2">Node.js</span>
             <select className={input} value={draft.nodeVersion ?? ""} onChange={(e) => set({ nodeVersion: e.target.value || null })}>
@@ -1040,7 +1047,22 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
           </>
         )}
 
-        {(phps.length > 0 || draft.php) && (
+        {usesJava && (
+          <>
+            <span className="text-text-2">Java</span>
+            <select className={input} value={draft.java ?? ""} onChange={(e) => set({ java: e.target.value || null })}>
+              <option value="">Automatique{info?.javaSpec ? ` (Java ${info.javaSpec} demandé par le projet)` : " (JAVA_HOME de Windows)"}</option>
+              {jdks.map((j) => (
+                <option key={j.home} value={j.home}>
+                  {j.version} · {j.home}
+                </option>
+              ))}
+              {draft.java && !jdks.some((j) => j.home === draft.java) && <option value={draft.java}>{draft.java} (introuvable)</option>}
+            </select>
+          </>
+        )}
+
+        {usesPhp && (phps.length > 0 || draft.php) && (
           <>
             <span className="text-text-2">PHP</span>
             <select className={input} value={draft.php ?? ""} onChange={(e) => set({ php: e.target.value || null })}>
@@ -1218,7 +1240,7 @@ function LogsCard({ p }: { p: Project }) {
   }, [lines.length]);
 
   return (
-    <Card title={`Logs · ${runLabel(p.kind, p.npmScript ?? "")}`} action={error && <span className="text-[12.5px] text-red">{error}</span>}>
+    <Card title={`Logs · ${runLabel(p.npmScript ?? "")}`} action={error && <span className="text-[12.5px] text-red">{error}</span>}>
       <div ref={box} className="-m-4 px-4 py-3 h-[260px] overflow-auto font-mono text-[12.5px] leading-relaxed text-text-2 select-text whitespace-pre-wrap">
         {lines.length ? lines.map((l, i) => <div key={i}>{l}</div>) : <span className="text-text-3">Pas encore lancé.</span>}
       </div>

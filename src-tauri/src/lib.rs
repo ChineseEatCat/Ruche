@@ -6,6 +6,7 @@ mod devmail;
 mod dumps;
 mod sqllog;
 mod routes;
+mod java;
 mod routes_src;
 mod testrun;
 mod codesearch;
@@ -161,6 +162,7 @@ pub fn run() {
             dumps::dumps_state,
             dumps::dumps_clear,
             routes::project_routes,
+            java::java_installs,
             setup::project_env_missing,
             setup::project_env_complete,
             testrun::project_test_runners,

@@ -39,7 +39,7 @@ function processName(s: State, id: string) {
   if (id.startsWith("project:")) {
     const [, pid, script] = id.split(":");
     const p = s.projects.find((x) => x.id === pid);
-    return `${p?.name ?? "Projet"} · ${runLabel(p?.kind ?? "", script ?? p?.npmScript ?? "")}`;
+    return `${p?.name ?? "Projet"} · ${runLabel(script ?? p?.npmScript ?? "")}`;
   }
   return s.servicesConfig?.services.find((x) => x.id === id)?.name ?? id;
 }

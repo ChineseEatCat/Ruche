@@ -47,6 +47,9 @@ pub struct Project {
     /// php.exe choisi pour ce projet (une des installations détectées) ; sinon celui du service PHP.
     #[serde(default)]
     pub php: Option<String>,
+    /// JDK (dossier JAVA_HOME) choisi pour ce projet ; sinon celui de la version demandée par pom.xml / Gradle.
+    #[serde(default)]
+    pub java: Option<String>,
     /// Adresse locale servie par Apache (`mon-projet.test` ou `.local`).
     #[serde(default)]
     pub host: Option<String>,
@@ -153,8 +156,32 @@ fn now() -> u64 {
 
 // ---------- Détection ----------
 
-/// Type de projet d'après ses fichiers.
+/// Type de projet d'après ses fichiers ; front et back dans des sous-dossiers (`client/`, `server/`) :
+/// type du back (Java, PHP…) sinon du front.
 fn detect_kind(dir: &Path) -> String {
+    let here = kind_here(dir);
+    if here != "other" {
+        return here.into();
+    }
+    let found: Vec<&str> = sub_dirs(dir).iter().map(|d| kind_here(&dir.join(d))).collect();
+    ["java", "laravel", "symfony", "php", "python", "rust", "node"].into_iter().find(|k| found.contains(k)).unwrap_or("other").into()
+}
+
+/// Sous-dossiers directs où chercher un front ou un back (ni cachés, ni dépendances), triés.
+fn sub_dirs(dir: &Path) -> Vec<String> {
+    let mut out: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !matches!(n.as_str(), "node_modules" | "vendor" | "target") && valid_script(&format!("{n}/x")))
+        .collect();
+    out.sort();
+    out
+}
+
+fn kind_here(dir: &Path) -> &'static str {
     let read = |f: &str| fs::read_to_string(dir.join(f)).unwrap_or_default();
     let has = |f: &str| dir.join(f).exists();
     let kind = if has("composer.json") {
@@ -179,7 +206,7 @@ fn detect_kind(dir: &Path) -> String {
     } else {
         "other"
     };
-    kind.into()
+    kind
 }
 
 fn is_php(kind: &str) -> bool {
@@ -230,8 +257,42 @@ fn spring_port(dir: &Path) -> u16 {
     from_props.or(from_yml).unwrap_or(8080)
 }
 
-/// Scripts de `package.json`, ou la commande Spring Boot d'un projet Java.
+/// Scripts du projet, puis ceux des sous-dossiers (`client/dev`, `server/spring-boot:run`).
 fn npm_scripts(dir: &Path) -> Vec<String> {
+    let mut out = own_scripts(dir);
+    for sub in sub_dirs(dir) {
+        out.extend(own_scripts(&dir.join(&sub)).into_iter().map(|s| format!("{sub}/{s}")));
+    }
+    out
+}
+
+/// `client/dev` → (dossier `client` du projet, `dev`) ; `dev` → (dossier du projet, `dev`).
+fn script_dir(root: &Path, script: &str) -> (PathBuf, String) {
+    match script.split_once('/') {
+        Some((sub, name)) => (root.join(sub), name.to_string()),
+        None => (root.to_path_buf(), script.to_string()),
+    }
+}
+
+fn is_java_script(s: &str) -> bool {
+    s.ends_with("spring-boot:run") || s.ends_with("bootRun")
+}
+
+/// Dossier lancé par Maven / Gradle (racine ou sous-dossier du back), pour le JDK.
+fn java_dir(p: &Project) -> Option<PathBuf> {
+    match p.npm_script.iter().chain(&p.extra_scripts).find(|s| is_java_script(s)) {
+        Some(s) => Some(script_dir(Path::new(&p.path), s).0),
+        None => (p.kind == "java").then(|| PathBuf::from(&p.path)),
+    }
+}
+
+/// JDK du projet (JAVA_HOME), s'il en a un.
+pub(crate) fn java_home(p: &Project) -> Option<String> {
+    crate::java::resolve(&java_dir(p)?, p.java.as_deref()).map(|j| j.home)
+}
+
+/// Scripts de `package.json`, ou la commande Spring Boot d'un projet Java.
+fn own_scripts(dir: &Path) -> Vec<String> {
     if let Some((_, arg)) = java_run(dir) {
         return vec![arg.to_string()];
     }
@@ -243,8 +304,13 @@ fn npm_scripts(dir: &Path) -> Vec<String> {
 }
 
 /// Nom passé à `cmd /K npm run` : caractères sûrs seulement (pas de `&`, `|`, guillemets…).
+/// `dossier/script` : dossier sans `.` au début ni séparateur.
 fn valid_script(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || ":_.-".contains(c))
+    let ok = |x: &str, extra: &str| !x.is_empty() && x.len() <= 64 && x.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c));
+    match s.split_once('/') {
+        Some((dir, name)) => ok(dir, "_.-") && !dir.starts_with('.') && ok(name, ":_.-"),
+        None => ok(s, ":_.-"),
+    }
 }
 
 /// Port d'une URL locale (`http://localhost:5173/` → 5173), pour attendre que le serveur réponde.
@@ -454,6 +520,8 @@ pub struct ProjectInfo {
     node_source: Option<String>,
     /// Fichiers `.env*` à la racine du projet.
     env_files: Vec<String>,
+    /// Version majeure de Java demandée (pom.xml, Gradle) par le projet ou son back.
+    java_spec: Option<u32>,
 }
 
 /// Infos en direct : type, Git, README.
@@ -462,7 +530,7 @@ pub fn project_inspect(app: AppHandle, id: String) -> Result<ProjectInfo, String
     let p = find(&app, &id)?;
     let dir = Path::new(&p.path);
     if !dir.is_dir() {
-        return Ok(ProjectInfo { exists: false, kind: p.kind, git: None, readme: None, scripts: Vec::new(), node_spec: None, node_source: None, env_files: Vec::new() });
+        return Ok(ProjectInfo { exists: false, kind: p.kind, git: None, readme: None, scripts: Vec::new(), node_spec: None, node_source: None, env_files: Vec::new(), java_spec: None });
     }
     let spec = node::project_spec(dir);
     Ok(ProjectInfo {
@@ -474,6 +542,7 @@ pub fn project_inspect(app: AppHandle, id: String) -> Result<ProjectInfo, String
         node_spec: spec.as_ref().map(|s| s.0.clone()),
         node_source: spec.map(|s| s.1.to_string()),
         env_files: env_files(dir),
+        java_spec: java_dir(&p).and_then(|d| crate::java::project_spec(&d)),
     })
 }
 
@@ -850,13 +919,22 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
     let wanted: &[&str] = if local_url.is_some() && is_php(&kind) { &["apache", "mysql", "mariadb"] } else { &[] };
     // Projet Node : `npm run dev` (ou `start`) au lancement
     let scripts = npm_scripts(dir);
-    let npm_script = match kind.as_str() {
-        "node" => ["dev", "start"].into_iter().find(|s| scripts.iter().any(|x| x == s)).map(String::from),
-        // Spring Boot : lancé par Maven / Gradle, adresse sur son port
-        "java" => scripts.first().cloned(),
-        _ => None,
-    };
-    let local_url = local_url.or_else(|| npm_script.as_ref().filter(|_| kind == "java").map(|_| format!("http://localhost:{}", spring_port(dir))));
+    // Un lancement par dossier (back Spring Boot d'abord, puis `dev` ou `start`), les autres en plus
+    let mut picks: Vec<String> = Vec::new();
+    for want in ["spring-boot:run", "bootRun", "dev", "start"] {
+        for sc in &scripts {
+            let (folder, name) = sc.rsplit_once('/').unwrap_or(("", sc));
+            if name == want && !picks.iter().any(|x| x.rsplit_once('/').map_or("", |f| f.0) == folder) {
+                picks.push(sc.clone());
+            }
+        }
+    }
+    if !matches!(kind.as_str(), "node" | "java") {
+        picks.clear();
+    }
+    let npm_script = picks.first().cloned();
+    // Spring Boot : adresse sur son port
+    let local_url = local_url.or_else(|| npm_script.as_ref().filter(|s| is_java_script(s)).map(|s| format!("http://localhost:{}", spring_port(&script_dir(dir, s).0))));
     let services = config.services.iter().filter(|s| wanted.contains(&s.id.as_str())).map(|s| s.id.clone()).take(2).collect();
     let project = Project {
         id: format!("{:x}", now() * 1000 + projects.len() as u64),
@@ -867,9 +945,10 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
         services,
         local_url,
         npm_script,
-        extra_scripts: Vec::new(),
+        extra_scripts: picks.into_iter().skip(1).collect(),
         node_version: None,
         php: None,
+        java: None,
         host: None,
         proxy_port: None,
         database: None,
@@ -896,6 +975,7 @@ pub fn project_update(
     extra_scripts: Vec<String>,
     node_version: Option<String>,
     php: Option<String>,
+    java: Option<String>,
     host: Option<String>,
     proxy_port: Option<u16>,
     database: Option<String>,
@@ -941,6 +1021,9 @@ pub fn project_update(
     if php.as_deref().is_some_and(|b| !services::installs("php").iter().any(|i| i.binary == b)) {
         return Err("version de PHP introuvable".into());
     }
+    if java.as_deref().is_some_and(|h| !crate::java::installs().iter().any(|j| j.home == h)) {
+        return Err("JDK introuvable".into());
+    }
     if database.as_deref().is_some_and(|d| !crate::databases::load(&app).unwrap_or_default().iter().any(|c| c.id == d)) {
         return Err("connexion inconnue".into());
     }
@@ -953,6 +1036,7 @@ pub fn project_update(
     p.extra_scripts = extra_scripts;
     p.node_version = node_version;
     p.php = php;
+    p.java = java;
     p.proxy_port = proxy_port.filter(|_| host.is_some());
     p.host = host;
     p.name = name;
@@ -960,8 +1044,12 @@ pub fn project_update(
     p.services = services;
     p.local_url = local_url;
     // Spring Boot lancé par Ruche sans adresse : celle de son port, pour attendre le démarrage et ouvrir la page
-    if p.local_url.is_none() && p.kind == "java" && p.npm_script.is_some() {
-        p.local_url = Some(format!("http://localhost:{}", spring_port(Path::new(&p.path))));
+    if let Some(sc) = p.npm_script.as_ref().filter(|s| p.local_url.is_none() && is_java_script(s)) {
+        p.local_url = Some(format!("http://localhost:{}", spring_port(&script_dir(Path::new(&p.path), sc).0)));
+    }
+    // Type relu (projet ajouté avant la détection des sous-dossiers front / back)
+    if Path::new(&p.path).is_dir() {
+        p.kind = detect_kind(Path::new(&p.path));
     }
     p.profile_ids = profile_ids;
     save(&app, &projects)?;
@@ -1010,9 +1098,10 @@ pub fn project_open_folder(app: AppHandle, id: String) -> Result<(), String> {
     app.opener().open_path(&p.path, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// PATH avec les versions de PHP et de Node.js du projet en premier (terminal, npm, composer, artisan).
+/// PATH avec les versions de PHP, de Node.js et de Java du projet en premier (terminal, npm, composer, artisan, mvn).
 pub(crate) fn tools_path(p: &Project) -> Option<std::ffi::OsString> {
-    let first: Vec<PathBuf> = [php_for(p).and_then(|b| b.parent().map(Path::to_path_buf)), node_for(p).map(|i| i.dir)].into_iter().flatten().collect();
+    let jdk = java_home(p).map(|h| PathBuf::from(h).join("bin"));
+    let first: Vec<PathBuf> = [php_for(p).and_then(|b| b.parent().map(Path::to_path_buf)), node_for(p).map(|i| i.dir), jdk].into_iter().flatten().collect();
     if first.is_empty() {
         return None;
     }
@@ -1064,6 +1153,9 @@ pub fn project_open_terminal(app: AppHandle, id: String) -> Result<(), String> {
     if let Some(path) = tools_path(&p) {
         cmd.env("PATH", path);
     }
+    if let Some(home) = java_home(&p) {
+        cmd.env("JAVA_HOME", home);
+    }
     cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -1100,13 +1192,14 @@ fn run_script(app: &AppHandle, p: &Project, script: &str, id: &str) -> Result<()
     }
     let mut cmd = Command::new("cmd.exe");
     // Nom de script vérifié (lettres, chiffres, `:_.-`) ou commande Spring Boot fixe : rien que cmd puisse interpréter
-    let label = match java_run(Path::new(&p.path)).filter(|(_, arg)| *arg == script) {
+    let (dir, name) = script_dir(Path::new(&p.path), script);
+    let label = match java_run(&dir).filter(|(_, arg)| *arg == name) {
         Some((exe, arg)) => {
             // Sortie sans couleurs ni barre de progression : lisible dans les logs
             let plain = if arg == "bootRun" { "--console=plain" } else { "-B" };
             if exe.contains('.') {
                 // Wrapper du projet par son chemin complet (cmd ne cherche pas toujours dans le dossier courant)
-                cmd = Command::new(Path::new(&p.path).join(exe));
+                cmd = Command::new(dir.join(exe));
                 cmd.args([plain, arg]);
             } else {
                 cmd.args(["/D", "/C", exe, plain, arg]);
@@ -1114,13 +1207,20 @@ fn run_script(app: &AppHandle, p: &Project, script: &str, id: &str) -> Result<()
             format!("{exe} {arg}")
         }
         None => {
-            cmd.args(["/D", "/C", "npm", "run", script]);
-            format!("npm run {script}")
+            cmd.args(["/D", "/C", "npm", "run", &name]);
+            format!("npm run {name}")
         }
     };
-    cmd.current_dir(&p.path).env("NO_COLOR", "1").env("FORCE_COLOR", "0");
+    let label = match script.split_once('/') {
+        Some((sub, _)) => format!("{sub} · {label}"),
+        None => label,
+    };
+    cmd.current_dir(&dir).env("NO_COLOR", "1").env("FORCE_COLOR", "0");
     if let Some(path) = tools_path(p) {
         cmd.env("PATH", path);
+    }
+    if let Some(home) = java_home(p) {
+        cmd.env("JAVA_HOME", home);
     }
     let name = format!("{} ({label})", p.name);
     services::spawn_tracked(app, id, &name, cmd, serde_json::json!({ "module": "projects", "sub": p.id })).map_err(|e| format!("{label} : {e}"))
@@ -1143,20 +1243,35 @@ fn stale_deps(dir: &Path) -> Vec<String> {
 
 #[tauri::command(async)]
 pub fn project_deps_status(app: AppHandle, id: String) -> Result<Vec<String>, String> {
-    Ok(stale_deps(Path::new(&find(&app, &id)?.path)))
+    let p = find(&app, &id)?;
+    let root = Path::new(&p.path);
+    let mut out = stale_deps(root);
+    // Sous-dossiers lancés (front, back) : `client/npm`
+    let mut subs: Vec<&str> = p.npm_script.iter().chain(&p.extra_scripts).filter_map(|s| s.split_once('/').map(|x| x.0)).collect();
+    subs.sort();
+    subs.dedup();
+    for sub in subs {
+        out.extend(stale_deps(&root.join(sub)).into_iter().map(|t| format!("{sub}/{t}")));
+    }
+    Ok(out)
 }
 
 /// `composer install` ou `npm install` dans le dossier du projet : commande fixe, avec le PHP et le Node du projet.
 #[tauri::command(async)]
 pub fn project_install_deps(app: AppHandle, id: String, tool: String) -> Result<(), String> {
     let p = find(&app, &id)?;
+    // `client/npm` : installation dans un sous-dossier du projet
+    if tool.split_once('/').is_some_and(|(sub, _)| !sub_dirs(Path::new(&p.path)).iter().any(|d| d == sub)) {
+        return Err("dossier inconnu".into());
+    }
+    let (dir, tool) = script_dir(Path::new(&p.path), &tool);
     let args: &[&str] = match tool.as_str() {
         "composer" => &["composer", "install", "--no-interaction"],
         "npm" => &["npm", "install", "--no-audit", "--no-fund"],
         _ => return Err("outil inconnu".into()),
     };
     let mut cmd = Command::new("cmd.exe");
-    cmd.args(["/D", "/C"]).args(args).current_dir(&p.path).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).env("NO_COLOR", "1");
+    cmd.args(["/D", "/C"]).args(args).current_dir(&dir).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::null()).env("NO_COLOR", "1");
     if let Some(path) = tools_path(&p) {
         cmd.env("PATH", path);
     }
@@ -1215,7 +1330,8 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
         // Spring Boot : Maven compile avant de démarrer)
         if !ports.is_empty() || p.npm_script.is_some() {
             ports.extend(local_port(url));
-            let limit = Duration::from_secs(if p.kind == "java" { 90 } else { 20 });
+            let java = p.npm_script.iter().chain(&p.extra_scripts).any(|s| is_java_script(s));
+            let limit = Duration::from_secs(if java { 90 } else { 20 });
             let start = Instant::now();
             while start.elapsed() < limit && ports.iter().any(|&port| services::port_owner(port).is_none()) {
                 std::thread::sleep(Duration::from_millis(250));
@@ -1253,6 +1369,21 @@ mod tests {
         assert_eq!(spring_port(&dir), 9090);
         fs::write(dir.join("package.json"), "{}").unwrap();
         assert_eq!(java_run(&dir), None);
+        // Front et back dans des sous-dossiers
+        let mono = std::env::temp_dir().join("ruche-mono-test");
+        let _ = fs::remove_dir_all(&mono);
+        fs::create_dir_all(mono.join("client")).unwrap();
+        fs::create_dir_all(mono.join("server")).unwrap();
+        fs::create_dir_all(mono.join("node_modules/x")).unwrap();
+        fs::write(mono.join("client/package.json"), r#"{"scripts":{"dev":"vite","build":"vite build"}}"#).unwrap();
+        fs::write(mono.join("server/pom.xml"), "spring-boot").unwrap();
+        assert_eq!(detect_kind(&mono), "java");
+        let mut scripts = npm_scripts(&mono);
+        scripts.sort();
+        assert_eq!(scripts, ["client/build", "client/dev", "server/spring-boot:run"]);
+        assert_eq!(script_dir(&mono, "client/dev"), (mono.join("client"), "dev".to_string()));
+        assert!(valid_script("client/dev") && !valid_script("../x/dev") && !valid_script(".git/dev") && !valid_script("a b/dev"));
+        let _ = fs::remove_dir_all(&mono);
         let _ = fs::remove_dir_all(&dir);
     }
 

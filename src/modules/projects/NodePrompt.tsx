@@ -97,6 +97,8 @@ function Dialog({ project: p, check }: { project: Project; check: NodeCheck }) {
 
 /** Lancement d'un projet dont la version de Node.js n'est pas installée : télécharger, ou en choisir une autre. */
 const TOOLS: Record<string, string> = { composer: "composer.lock", npm: "package-lock.json" };
+/** `client/npm` → `client/package-lock.json` (sous-dossier front ou back). */
+const lockOf = (d: string) => d.replace(/[^/]+$/, (t) => TOOLS[t] ?? t);
 
 /** Avant de lancer : commits distants à récupérer, dépendances à réinstaller, .env incomplet, ou port déjà pris. */
 export function LaunchCheck() {
@@ -135,7 +137,7 @@ export function LaunchCheck() {
     title = "Dépendances à mettre à jour";
     body = (
       <>
-        {check.deps.map((d) => TOOLS[d]).join(" et ")} {check.deps.length > 1 ? "ont" : "a"} changé depuis la dernière installation (un pull, un changement de branche…).
+        {check.deps.map(lockOf).join(" et ")} {check.deps.length > 1 ? "ont" : "a"} changé depuis la dernière installation (un pull, un changement de branche…).
         Sans réinstaller, le projet risque de ne pas démarrer.
       </>
     );

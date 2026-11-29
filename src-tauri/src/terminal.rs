@@ -77,6 +77,9 @@ pub fn term_open(app: AppHandle, shell: String, project: Option<String>, cols: u
             if let Some(path) = crate::projects::tools_path(&p) {
                 cmd.env("PATH", path); // versions de PHP et de Node.js du projet en premier
             }
+            if let Some(home) = crate::projects::java_home(&p) {
+                cmd.env("JAVA_HOME", home);
+            }
             (PathBuf::from(&p.path), p.name.clone())
         }
         None => (std::env::var("USERPROFILE").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(r"C:\")), name.to_string()),
