@@ -2,6 +2,7 @@ mod api;
 mod deploy;
 mod tools;
 mod devmail;
+mod dumps;
 mod setup;
 mod supabase;
 mod precheck;
@@ -143,6 +144,10 @@ pub fn run() {
             presentation::project_present,
             presentation::project_screenshots,
             presentation::project_site_check,
+            dumps::dumps_start,
+            dumps::dumps_stop,
+            dumps::dumps_state,
+            dumps::dumps_clear,
             devmail::devmail_status,
             devmail::devmail_start,
             devmail::devmail_stop,

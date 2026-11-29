@@ -560,6 +560,21 @@ export interface PageReport {
 }
 export const projectSiteCheck = (id: string) => invoke<PageReport[]>("project_site_check", { id });
 
+/** Fenêtre des dumps : dump() / dd() reçus par le serveur de dumps de VarDumper. */
+export interface Dump {
+  time: number;
+  file: string | null;
+  line: number | null;
+  name: string | null;
+  origin: string | null;
+  text: string;
+}
+/** Démarre l'écoute ; renvoie le fichier du projet modifié pour y envoyer ses dumps, s'il y en a un. */
+export const dumpsStart = (id: string) => invoke<string | null>("dumps_start", { id });
+export const dumpsStop = () => invoke<void>("dumps_stop");
+export const dumpsState = () => invoke<{ project: string | null; dumps: Dump[] }>("dumps_state");
+export const dumpsClear = () => invoke<void>("dumps_clear");
+
 /** Boîte mail de dev : serveur SMTP local (localhost:1025). */
 export interface MailSummary {
   id: string;
