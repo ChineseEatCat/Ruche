@@ -3,7 +3,7 @@ import { CheckCircle2, Circle, FileArchive, FolderOpen, GitBranch, LayoutTemplat
 import { getState, navigate, toast, useApp } from "../../lib/store";
 import {
   dbCreateDatabase, dbFill, dbFillTables, projectAdd, projectEnvDb, projectEnvInit, projectImportGit, projectImportZip, projectInstallDeps, projectMigrate,
-  projectMissingDeps, projectDepsStatus, projectCreate, projectGitInit, projectUpdate, vhostsApply, type Project, type ProjectTemplate,
+  projectMissingDeps, projectDepsStatus, projectCreate, projectGitInit, projectRucheApply, projectUpdate, vhostsApply, type Project, type ProjectTemplate,
 } from "../../lib/tauri";
 import { isLocal, loadDatabases, profileConnections } from "../databases/databases";
 import { loadProjects, projectFields } from "./projects";
@@ -32,6 +32,7 @@ interface Step {
 
 const STEPS: { id: string; label: string }[] = [
   { id: "get", label: "Récupérer le projet" },
+  { id: "conf", label: "ruche.json" },
   { id: "env", label: "Fichier .env" },
   { id: "deps", label: "Dépendances" },
   { id: "db", label: "Base de données" },
@@ -95,6 +96,16 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
     setProject(p);
     await loadProjects();
     set("get", "ok", p.path);
+
+    set("conf", "run");
+    try {
+      const r = await projectRucheApply(p.id);
+      await loadProjects();
+      if (r?.host) await vhostsApply().catch((e) => r.messages.push(`Adresse : ${e}`));
+      set("conf", r ? "ok" : "skip", r ? r.messages.join(" · ") || "Rien à régler" : "Pas de ruche.json dans le projet");
+    } catch (e) {
+      set("conf", "error", String(e));
+    }
 
     set("env", "run");
     try {

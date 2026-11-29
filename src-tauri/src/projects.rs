@@ -106,7 +106,7 @@ pub(crate) fn load(app: &AppHandle) -> Result<Vec<Project>, String> {
     }
 }
 
-fn save(app: &AppHandle, projects: &[Project]) -> Result<(), String> {
+pub(crate) fn save(app: &AppHandle, projects: &[Project]) -> Result<(), String> {
     let f = file(app)?;
     crate::write_json(&f, projects)
 }

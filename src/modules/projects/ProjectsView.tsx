@@ -3,7 +3,7 @@ import {
   AlertTriangle, Bug, Download, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Lock, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { getState, navigate, setState, toast, useApp } from "../../lib/store";
-import { projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, httpsStatus, httpsEnable, httpsDisable, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
+import { projectRucheWrite, projectLogs, projectLogTail, dockerContainers, nodeInstalls, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, httpsStatus, httpsEnable, httpsDisable, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
 import {
   addProject, ago, installedEditors, projectFields as fields, KIND_LABELS, launchProject, npmKey, npmRunning, restartProject, stopProject, openEditor, openFolder, profileProjects,
 } from "./projects";
@@ -913,7 +913,7 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
     <Card
       title="Configuration"
       action={
-        dirty && (
+        dirty ? (
           <div className="flex gap-3 text-[13px] font-semibold">
             <button className="text-text-2 hover:text-text" onClick={() => setDraft(fields(p))}>
               Annuler
@@ -922,6 +922,14 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
               Enregistrer
             </button>
           </div>
+        ) : (
+          <button
+            className="text-[13px] font-semibold text-text-2 hover:text-text"
+            title="Écrit services, versions de PHP et Node, adresse et nom de base dans ruche.json : à commiter, Ruche le suit à l'installation chez les autres"
+            onClick={() => projectRucheWrite(p.id).then((f) => toast(`${f} écrit : à commiter.`), (e) => toast(String(e)))}
+          >
+            Écrire ruche.json
+          </button>
         )
       }
     >
