@@ -898,7 +898,7 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
     } catch (e) {
       return toast(String(e));
     }
-    if (draft.host !== (p.host ?? null) || draft.php !== (p.php ?? null)) {
+    if (draft.host !== (p.host ?? null) || draft.php !== (p.php ?? null) || draft.proxyPort !== (p.proxyPort ?? null)) {
       vhostsApply().then(
         () => draft.host && toast(`${draft.host} est prêt (Apache lancé depuis Ruche)`),
         (e) => toast(`Adresse locale : ${e}`),
@@ -958,6 +958,22 @@ function ConfigCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
           value={draft.host ?? ""}
           onChange={(e) => setHost(e.target.value)}
         />
+        {draft.host && (
+          <>
+            <span className="text-text-2">Vers le port</span>
+            <input
+              className={input}
+              inputMode="numeric"
+              placeholder="vide : Apache sert le dossier · 5173 pour Vite, 3000 pour Next…"
+              title="Serveur du projet lancé par npm (Vite, Next, Nuxt…) : l'adresse locale y renvoie, rechargement à chaud compris"
+              value={draft.proxyPort ?? ""}
+              onChange={(e) => {
+                const n = Number(e.target.value.replace(/\D/g, ""));
+                set({ proxyPort: n > 0 && n < 65536 ? n : null });
+              }}
+            />
+          </>
+        )}
         {p.host && p.host === draft.host && (
           <>
             <span />

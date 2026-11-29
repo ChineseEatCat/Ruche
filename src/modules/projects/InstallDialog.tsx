@@ -167,20 +167,21 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
     } else set("fill", "skip", fill ? "Pas de base" : "Non demandé");
     if (source !== "template") return;
 
-    if (host && tpl.php) {
+    if (host) {
       set("host", "run");
       try {
         const fresh = getState().projects.find((x) => x.id === p.id) ?? p;
         const port = getState().servicesConfig?.services.find((x) => x.kind === "apache")?.port ?? 80;
         const address = `${name.replace(/[._]/g, "-")}.test`;
-        await projectUpdate(p.id, { ...projectFields(fresh), host: address, localUrl: `http://${address}${port === 80 ? "" : `:${port}`}` });
+        // Vite : l'adresse renvoie vers son serveur (port 5173)
+        await projectUpdate(p.id, { ...projectFields(fresh), host: address, proxyPort: tpl.php ? null : 5173, localUrl: `http://${address}${port === 80 ? "" : `:${port}`}` });
         await loadProjects();
         await vhostsApply();
         set("host", "ok", address);
       } catch (e) {
         set("host", "error", String(e));
       }
-    } else set("host", "skip", tpl.php ? "Non demandé" : "Projet Node : adresse à régler dans la fiche");
+    } else set("host", "skip", "Non demandé");
 
     if (repo) {
       set("repo", "run");
@@ -279,7 +280,7 @@ export default function InstallDialog({ onClose }: { onClose: () => void }) {
                 <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} />
                 <span>Remplir la base de données de test (20 lignes par table)</span>
               </label>
-              {source === "template" && tpl.php && (
+              {source === "template" && (
                 <label className="flex items-center gap-2.5 cursor-pointer">
                   <input type="checkbox" checked={host} onChange={(e) => setHost(e.target.checked)} />
                   <span>Adresse {name ? `${name.replace(/[._]/g, "-")}.test` : "nom.test"} (fenêtre administrateur pour le fichier hosts)</span>

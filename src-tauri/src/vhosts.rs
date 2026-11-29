@@ -70,9 +70,16 @@ fn apache_conf(projects: &[Project], port: u16, fcgi: &[(PathBuf, u16)], tls: Tl
     let mut c = String::from("# Généré par Ruche à chaque démarrage d'Apache : ne pas modifier.\n\n");
     let php: Vec<(&Project, u16)> =
         projects.iter().filter_map(|p| php_cgi(p).and_then(|cgi| fcgi.iter().find(|(x, _)| *x == cgi)).map(|(_, port)| (p, *port))).collect();
-    if !php.is_empty() {
+    let hosts: Vec<&Project> = projects.iter().filter(|p| p.host.as_deref().is_some_and(valid_host)).collect();
+    let proxied = hosts.iter().any(|p| p.proxy_port.is_some());
+    if !php.is_empty() || proxied {
         c.push_str("<IfModule !proxy_module>\n  LoadModule proxy_module modules/mod_proxy.so\n</IfModule>\n");
+    }
+    if !php.is_empty() {
         c.push_str("<IfModule !proxy_fcgi_module>\n  LoadModule proxy_fcgi_module modules/mod_proxy_fcgi.so\n</IfModule>\n\n");
+    }
+    if proxied {
+        c.push_str("<IfModule !proxy_http_module>\n  LoadModule proxy_http_module modules/mod_proxy_http.so\n</IfModule>\n\n");
     }
     for (p, fport) in &php {
         // Sous Windows, mod_proxy_fcgi transmet « /C:/… » (ou « proxy:fcgi://hôte:port/C:/… ») : on rend le vrai chemin à PHP
@@ -83,7 +90,6 @@ fn apache_conf(projects: &[Project], port: u16, fcgi: &[(PathBuf, u16)], tls: Tl
             dir = ap(Path::new(&p.path)),
         ));
     }
-    let hosts: Vec<&Project> = projects.iter().filter(|p| p.host.as_deref().is_some_and(valid_host)).collect();
     if !hosts.is_empty() {
         // Sans hôte virtuel existant, le premier déclaré devient celui par défaut : on garde localhost tel quel
         c.push_str(&format!("<VirtualHost *:{port}>\n  ServerName localhost\n</VirtualHost>\n\n"));
@@ -96,7 +102,14 @@ fn apache_conf(projects: &[Project], port: u16, fcgi: &[(PathBuf, u16)], tls: Tl
     for p in hosts {
         let root = ap(&doc_root(p));
         let host = p.host.as_deref().unwrap_or_default();
-        let body = format!("  ServerName {host}\n  DocumentRoot \"{root}\"\n  <Directory \"{root}\">\n    Options +Indexes +FollowSymLinks\n    AllowOverride All\n    Require local\n  </Directory>\n");
+        let body = match p.proxy_port {
+            // Serveur Node : Host d'origine non transmis (Vite refuse les noms inconnus), websockets du rechargement à chaud
+            // relayés (`upgrade=websocket` : Apache 2.4.47 ou plus récent)
+            Some(port) => format!(
+                "  ServerName {host}\n  <Location \"/\">\n    Require local\n  </Location>\n  ProxyPass \"/\" \"http://127.0.0.1:{port}/\" upgrade=websocket\n  ProxyPassReverse \"/\" \"http://127.0.0.1:{port}/\"\n"
+            ),
+            None => format!("  ServerName {host}\n  DocumentRoot \"{root}\"\n  <Directory \"{root}\">\n    Options +Indexes +FollowSymLinks\n    AllowOverride All\n    Require local\n  </Directory>\n"),
+        };
         c.push_str(&format!("<VirtualHost *:{port}>\n{body}</VirtualHost>\n\n"));
         if let Some((_, (crt, key))) = secure.iter().find(|(x, _)| std::ptr::eq(*x, p)) {
             c.push_str(&format!(
@@ -449,6 +462,10 @@ mod tests {
         assert!(conf.contains("ServerName demo.test") && conf.contains("ruche-vhost-test/public\"") && conf.contains("ServerName localhost"));
         assert!(!conf.contains("proxy_fcgi"));
         assert_eq!(apache_conf(&[project("C:/x", None, None)], 80, &[], None).lines().filter(|l| !l.is_empty()).count(), 1);
+        let mut node = project("C:/app", Some("app.test"), None);
+        node.proxy_port = Some(5173);
+        let conf = apache_conf(&[node], 80, &[], None);
+        assert!(conf.contains("ProxyPass \"/\" \"http://127.0.0.1:5173/\" upgrade=websocket") && conf.contains("mod_proxy_http.so") && !conf.contains("DocumentRoot"));
     }
 
     /// Avec l'openssl et l'Apache de WAMP : autorité, certificat de demo.test vérifié, conf SSL acceptée par httpd -t.

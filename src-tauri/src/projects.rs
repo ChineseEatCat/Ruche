@@ -50,6 +50,9 @@ pub struct Project {
     /// Adresse locale servie par Apache (`mon-projet.test` ou `.local`).
     #[serde(default)]
     pub host: Option<String>,
+    /// Port du serveur du projet (Vite, Next…) vers lequel l'adresse locale renvoie ; sinon Apache sert le dossier.
+    #[serde(default)]
+    pub proxy_port: Option<u16>,
     /// Connexion du module Databases liée au projet.
     #[serde(default)]
     pub database: Option<String>,
@@ -832,6 +835,7 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
         node_version: None,
         php: None,
         host: None,
+        proxy_port: None,
         database: None,
         containers: Vec::new(),
         profile_ids: vec![profile_id],
@@ -857,6 +861,7 @@ pub fn project_update(
     node_version: Option<String>,
     php: Option<String>,
     host: Option<String>,
+    proxy_port: Option<u16>,
     database: Option<String>,
     containers: Vec<String>,
     profile_ids: Vec<String>,
@@ -912,6 +917,7 @@ pub fn project_update(
     p.extra_scripts = extra_scripts;
     p.node_version = node_version;
     p.php = php;
+    p.proxy_port = proxy_port.filter(|_| host.is_some());
     p.host = host;
     p.name = name;
     p.editor = editor;

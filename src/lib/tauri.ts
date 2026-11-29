@@ -174,6 +174,8 @@ export interface Project {
   php: string | null;
   /** Adresse locale servie par Apache : mon-projet.test ou .local. */
   host: string | null;
+  /** Port du serveur du projet (Vite, Next…) derrière l'adresse locale ; null = Apache sert le dossier. */
+  proxyPort?: number | null;
   /** Connexion du module Databases liée au projet. */
   database: string | null;
   /** Conteneurs Docker (noms) démarrés au lancement du projet. */
@@ -205,7 +207,7 @@ export interface ProjectInfo {
   envFiles: string[];
 }
 
-export type ProjectFields = Pick<Project, "name" | "editor" | "services" | "localUrl" | "npmScript" | "extraScripts" | "nodeVersion" | "php" | "host" | "database" | "containers" | "profileIds">;
+export type ProjectFields = Pick<Project, "name" | "editor" | "services" | "localUrl" | "npmScript" | "extraScripts" | "nodeVersion" | "php" | "host" | "proxyPort" | "database" | "containers" | "profileIds">;
 
 /** Part d'un auteur dans un projet de groupe. */
 export interface Contributor {

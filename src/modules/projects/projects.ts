@@ -65,6 +65,7 @@ export const projectFields = (p: Project): ProjectFields => ({
   nodeVersion: p.nodeVersion ?? null,
   php: p.php ?? null,
   host: p.host ?? null,
+  proxyPort: p.proxyPort ?? null,
   database: p.database ?? null,
   containers: p.containers ?? [],
   profileIds: p.profileIds,
