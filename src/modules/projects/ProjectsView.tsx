@@ -23,14 +23,13 @@ import { tunnelStop } from "../../lib/tauri";
 import { allNotes, baseName, loadNotes, openNote, parentOf, subtree } from "../notes/notes";
 import { deadlines, dueIn } from "../agenda/agenda";
 import { noteCreate } from "../../lib/tauri";
-import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, projectScreenshots, projectSiteCheck, projectDossierPdf, type PageReport, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
+import { dbSnapshot, dbSnapshotDelete, dbSnapshotRestore, dbSnapshots, projectExportZip, projectOpenAt, projectPrecheck, projectHttpCheck, projectScreenshots, projectSiteCheck, type PageReport, dbTest, type DbSnapshot, type PrecheckFinding } from "../../lib/tauri";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { elapsed, endPresentation, startPresentation } from "./presentation";
 import InstallDialog from "./InstallDialog";
 import SupabaseCard from "./SupabaseCard";
 import DeployCard from "./DeployCard";
 import ContributorsCard from "./ContributorsCard";
-import { dossierHtml } from "./dossier";
 
 const btn =
   "h-[34px] inline-flex items-center gap-2 px-3.5 rounded-[8px] font-semibold border border-border bg-surface text-text hover:bg-surface-2 disabled:opacity-40 disabled:pointer-events-none";
@@ -552,45 +551,6 @@ function HttpsLine({ host }: { host: string }) {
         </button>
       )}
     </div>
-  );
-}
-
-/** Dossier écrit en PDF (`docs/dossier.pdf`) : page de garde, README, informations techniques, part de chacun, captures. */
-function DossierCard({ p, info }: { p: Project; info: ProjectInfo | null }) {
-  const author = useApp((s) => s.user?.name ?? "");
-  const [busy, setBusy] = useState(false);
-  const [file, setFile] = useState<string | null>(null);
-  const run = async () => {
-    setBusy(true);
-    try {
-      setFile(await projectDossierPdf(p.id, await dossierHtml(p, info, author)));
-    } catch (e) {
-      toast(String(e));
-    }
-    setBusy(false);
-  };
-  return (
-    <Card
-      title="Dossier écrit"
-      action={
-        file && (
-          <button className="text-[13px] text-text-2 hover:text-text" onClick={() => revealItemInDir(`${p.path}\\${file}`)}>
-            Afficher dans l'Explorateur
-          </button>
-        )
-      }
-    >
-      <div className="flex items-center gap-3">
-        <p className="flex-1 text-[13px] text-text-3">
-          {file
-            ? `Enregistré dans ${file}.`
-            : "PDF avec page de garde, README, informations techniques, part de chacun et les images de docs/captures. Prenez les captures avant pour les inclure."}
-        </p>
-        <button className={primary} disabled={busy} onClick={run}>
-          {busy ? "Génération…" : file ? "Régénérer" : "Générer le PDF"}
-        </button>
-      </div>
-    </Card>
   );
 }
 
@@ -1412,7 +1372,6 @@ function ProjectDetail({ p }: { p: Project }) {
 
       {p.localUrl && <CapturesCard key={`captures-${p.id}`} p={p} />}
 {p.localUrl && <SiteCheckCard key={`sitecheck-${p.id}`} p={p} />}
-<DossierCard key={`dossier-${p.id}`} p={p} info={info} />
 
       {(PHP_KINDS.includes(p.kind) || hasDb) && (
         <div className={`grid gap-4 ${PHP_KINDS.includes(p.kind) && hasDb ? "grid-cols-2 max-[1100px]:grid-cols-1" : ""}`}>
