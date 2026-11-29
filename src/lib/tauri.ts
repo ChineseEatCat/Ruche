@@ -281,6 +281,14 @@ export interface TestCase {
 }
 export const projectTestRunners = (id: string) => invoke<string[]>("project_test_runners", { id });
 export const projectTests = (id: string, runner: string, only: [string, string][] = []) => invoke<TestCase[]>("project_tests", { id, runner, only });
+export interface CodeHit {
+  projectId: string;
+  file: string;
+  rel: string;
+  line: number;
+  text: string;
+}
+export const codeSearch = (ids: string[], text: string) => invoke<CodeHit[]>("code_search", { ids, text });
 export const projectInstallDeps = (id: string, tool: string) => invoke<void>("project_install_deps", { id, tool });
 export const projectsPending = () => invoke<Pending[]>("projects_pending");
 export const quitCancel = () => invoke<void>("quit_cancel");

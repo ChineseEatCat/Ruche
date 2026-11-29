@@ -1,13 +1,13 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CalendarDays, ExternalLink, FileText, Play, Route, Search, Settings, Square, Table2, Wrench } from "lucide-react";
+import { CalendarDays, Code, ExternalLink, FileText, Play, Route, Search, Settings, Square, Table2, Wrench } from "lucide-react";
 import { navigate, setState, useApp } from "../lib/store";
 import { launch } from "../modules/apps/apps";
 import { appNavIcon, navSections, type NavEntry } from "../modules/registry";
 import { tools } from "../data/tools";
 import { allNotes, openNote, parentOf } from "../modules/notes/notes";
-import { notesSearch, type NoteHit } from "../lib/tauri";
+import { codeSearch, notesSearch, projectOpenAt, type CodeHit, type NoteHit } from "../lib/tauri";
 import { endWork, launchProject, profileProjects } from "../modules/projects/projects";
 import { start as startService, stop as stopService } from "../modules/services/services";
 import { indexTables, knownTables, profileConnections } from "../modules/databases/databases";
@@ -36,6 +36,7 @@ export default function SearchBar() {
   const [focused, setFocused] = useState(false);
   const [sel, setSel] = useState(0);
   const [hits, setHits] = useState<NoteHit[]>([]);
+  const [code, setCode] = useState<CodeHit[]>([]);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -128,6 +129,14 @@ export default function SearchBar() {
     const t = setTimeout(() => notesSearch(text).then(setHits, () => setHits([])), 250);
     return () => clearTimeout(t);
   }, [q, s.notesTree]);
+  // Code des projets du profil (sans dépendances) : même pause de frappe, un peu plus longue
+  useEffect(() => {
+    const text = q.trim();
+    const ids = profileProjects(s).map((p) => p.id);
+    if (text.length < 3 || !ids.length) return setCode([]);
+    const t = setTimeout(() => codeSearch(ids, text).then(setCode, () => setCode([])), 350);
+    return () => clearTimeout(t);
+  }, [q, s.projects, s.activeProfile]);
   useEffect(() => setSel(0), [q]);
 
   // Agenda : 7 jours passés, 60 jours à venir
@@ -170,7 +179,15 @@ export default function SearchBar() {
     .filter((h) => h.line > 0)
     .slice(0, 10 - Math.min(named.length, 7))
     .map((h) => ({ key: `hit/${h.path}/${h.line}`, label: h.text, hint: `Dans ${h.name}`, icon: FileText, run: () => openNote(h.path) }));
-  const results = q.trim() ? [...named, ...inNotes] : [];
+  const names = new Map(s.projects.map((p) => [p.id, p.name]));
+  const inCode: Result[] = code.slice(0, 6).map((h) => ({
+    key: `code/${h.file}/${h.line}`,
+    label: h.text,
+    hint: `${h.rel.split("/").pop()}:${h.line} · ${names.get(h.projectId) ?? ""}`,
+    icon: Code,
+    run: () => void projectOpenAt(h.projectId, h.file, h.line).catch(() => {}),
+  }));
+  const results = q.trim() ? [...named, ...inNotes, ...inCode] : [];
 
   const pick = (r?: Result) => {
     if (!r) return;
