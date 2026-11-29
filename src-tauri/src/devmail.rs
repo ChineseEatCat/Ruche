@@ -158,6 +158,20 @@ fn files(folder: &Path) -> Vec<PathBuf> {
     list
 }
 
+/// Derniers mails (résumé et début du texte), pour `ruche agent mails`.
+pub(crate) fn latest(folder: &Path, n: usize) -> Vec<serde_json::Value> {
+    files(folder)
+        .into_iter()
+        .take(n)
+        .filter_map(|f| {
+            let s = summary(&f)?;
+            let data = fs::read(&f).ok()?;
+            let text = MessageParser::default().parse(&data).and_then(|m| m.body_text(0).map(|t| t.chars().take(3000).collect::<String>()));
+            Some(serde_json::json!({ "summary": s, "text": text }))
+        })
+        .collect()
+}
+
 fn prune(folder: &Path) {
     for old in files(folder).into_iter().skip(MAX_MAILS) {
         let _ = fs::remove_file(old);

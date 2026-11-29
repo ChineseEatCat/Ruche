@@ -1,3 +1,4 @@
+mod agent;
 mod api;
 mod deploy;
 mod tools;
@@ -49,6 +50,10 @@ pub(crate) fn write_json<T: serde::Serialize + ?Sized>(path: &std::path::Path, v
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // `ruche.exe agent …` : contexte de dev en JSON pour les assistants de code
+    if let Some(code) = agent::entry() {
+        std::process::exit(code);
+    }
     // Ruche relancé en administrateur pour le seul fichier hosts
     if let Some(code) = vhosts::elevated_entry() {
         std::process::exit(code);
@@ -152,6 +157,9 @@ pub fn run() {
             sqllog::sql_log_start,
             sqllog::sql_log_stop,
             sqllog::sql_log_state,
+            agent::agent_skill_status,
+            agent::agent_skill_install,
+            agent::agent_skill_remove,
             devmail::devmail_status,
             devmail::devmail_start,
             devmail::devmail_stop,

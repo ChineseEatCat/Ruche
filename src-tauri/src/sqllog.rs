@@ -159,7 +159,7 @@ pub struct Repeated {
 }
 
 /// Même forme de requête 5 fois ou plus dans une même connexion (boucle qui interroge la base à chaque tour).
-fn repeated(queries: &VecDeque<Query>) -> Vec<Repeated> {
+fn repeated<'a>(queries: impl IntoIterator<Item = &'a Query>) -> Vec<Repeated> {
     let mut counts: HashMap<(u64, String), (usize, &str)> = HashMap::new();
     for q in queries {
         let e = counts.entry((q.thread, shape(&q.sql))).or_insert((0, &q.sql));
@@ -168,6 +168,15 @@ fn repeated(queries: &VecDeque<Query>) -> Vec<Repeated> {
     let mut out: Vec<Repeated> = counts.into_iter().filter(|(_, (n, _))| *n >= 5).map(|((thread, _), (count, ex))| Repeated { thread, count, example: ex.to_string() }).collect();
     out.sort_by(|a, b| b.count.cmp(&a.count));
     out
+}
+
+/// Requêtes du texte d'un journal pour la base `db` (toutes si None) ; pour `ruche agent queries`.
+pub(crate) fn parse_for(text: &str, db: Option<&str>) -> Vec<Query> {
+    parse(text, &mut None).into_iter().filter(|q| db.is_none() || q.db.as_deref() == db).collect()
+}
+
+pub(crate) fn repeated_in(queries: &[Query]) -> Vec<Repeated> {
+    repeated(queries)
 }
 
 async fn exec(app: &AppHandle, id: &str, sql: String) -> Result<Vec<Option<String>>, String> {

@@ -14,6 +14,7 @@ import { defaults, flushStore, type Data } from "../../lib/store";
 import { ago } from "../projects/projects";
 import { LockSection, TrashSection } from "./PrivacySections";
 import UsageSection from "./UsageSection";
+import AgentSection from "./AgentSection";
 import ProfilesSection from "../profiles/ProfilesSection";
 import {
   applyWindowProfile,
@@ -599,6 +600,7 @@ export default function SettingsView() {
 
       <SystemSection />
       <UsageSection />
+      <AgentSection />
 
       <DataSection />
 

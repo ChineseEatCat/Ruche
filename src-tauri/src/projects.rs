@@ -578,10 +578,14 @@ fn write_zip(dir: &Path, root: &str, dest: &Path, dump: Option<&Path>) -> Result
 /// Journaux surveillés : ceux du projet (Symfony, Laravel…), `logs/error.log` d'Apache et
 /// `logs/php_error_log` de PHP (XAMPP), pour les services configurés et le PHP du projet.
 fn error_logs(app: &AppHandle, p: &Project) -> Vec<PathBuf> {
+    error_log_files(&services::load_config(app).map(|c| c.services).unwrap_or_default(), p)
+}
+
+pub(crate) fn error_log_files(services: &[services::ServiceConfig], p: &Project) -> Vec<PathBuf> {
     let dir = Path::new(&p.path);
     let mut files: Vec<PathBuf> = log_files(dir).into_iter().map(|f| dir.join(f)).collect();
     let mut php_dirs: Vec<PathBuf> = p.php.as_deref().and_then(|x| Path::new(x).parent()).map(Path::to_path_buf).into_iter().collect();
-    for s in services::load_config(app).map(|c| c.services).unwrap_or_default() {
+    for s in services {
         let Some(bin) = s.binary.as_deref().map(Path::new) else { continue };
         match s.kind.as_str() {
             "apache" => {

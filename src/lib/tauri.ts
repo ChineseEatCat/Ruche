@@ -594,6 +594,16 @@ export const sqlLogStart = (id: string) => invoke<void>("sql_log_start", { id })
 export const sqlLogStop = () => invoke<void>("sql_log_stop");
 export const sqlLogState = () => invoke<SqlLogState>("sql_log_state");
 
+/** Compétence « ruche » des assistants de code (Agent Skills). */
+export interface SkillTarget {
+  name: string;
+  path: string;
+  installed: boolean;
+}
+export const agentSkillStatus = () => invoke<SkillTarget[]>("agent_skill_status");
+export const agentSkillInstall = () => invoke<SkillTarget[]>("agent_skill_install");
+export const agentSkillRemove = () => invoke<SkillTarget[]>("agent_skill_remove");
+
 /** Boîte mail de dev : serveur SMTP local (localhost:1025). */
 export interface MailSummary {
   id: string;

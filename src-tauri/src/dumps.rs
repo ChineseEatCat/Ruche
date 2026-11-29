@@ -181,7 +181,7 @@ pub fn dumps_start(app: AppHandle, id: String) -> Result<Option<String>, String>
     Ok(changed)
 }
 
-fn safe(id: &str) -> String {
+pub(crate) fn safe(id: &str) -> String {
     id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
