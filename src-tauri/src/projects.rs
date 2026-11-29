@@ -157,14 +157,24 @@ fn now() -> u64 {
 // ---------- Détection ----------
 
 /// Type de projet d'après ses fichiers ; front et back dans des sous-dossiers (`client/`, `server/`) :
-/// type du back (Java, PHP…) sinon du front.
+/// type du back, celui de l'interface (JavaFX, front web) seulement à défaut.
 fn detect_kind(dir: &Path) -> String {
     let here = kind_here(dir);
     if here != "other" {
         return here.into();
     }
-    let found: Vec<&str> = sub_dirs(dir).iter().map(|d| kind_here(&dir.join(d))).collect();
-    ["java", "laravel", "symfony", "php", "python", "rust", "node"].into_iter().find(|k| found.contains(k)).unwrap_or("other").into()
+    let subs: Vec<PathBuf> = sub_dirs(dir).iter().map(|d| dir.join(d)).collect();
+    let backs: Vec<&str> = subs.iter().filter(|d| !is_front(d)).map(|d| kind_here(d)).collect();
+    let all: Vec<&str> = subs.iter().map(|d| kind_here(d)).collect();
+    let order = ["java", "laravel", "symfony", "php", "python", "rust", "node"];
+    order.into_iter().find(|k| backs.contains(k)).or_else(|| order.into_iter().find(|k| all.contains(k))).unwrap_or("other").into()
+}
+
+/// Dossier d'interface : JavaFX, Electron ou front web (Vite, Next, Angular…), par opposition au back.
+fn is_front(dir: &Path) -> bool {
+    java_run(dir).is_some_and(|(_, n)| n == "javafx:run")
+        || fs::read_to_string(dir.join("package.json")).is_ok_and(|t| t.contains("\"electron\""))
+        || web_port(dir).is_some_and(|p| p.1)
 }
 
 /// Sous-dossiers directs où chercher un front ou un back (ni cachés, ni dépendances), triés.
@@ -979,7 +989,7 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
     let wanted: &[&str] = if local_url.is_some() && is_php(&kind) { &["apache", "mysql", "mariadb"] } else { &[] };
     // Projet Node : `npm run dev` (ou `start`) au lancement
     let scripts = npm_scripts(dir);
-    // Un lancement par dossier (back Spring Boot d'abord, puis `dev` ou `start`), les autres en plus
+    // Un lancement par dossier (Spring Boot, JavaFX, sinon `dev` ou `start`) : le back en principal, l'interface en plus
     let mut picks: Vec<String> = Vec::new();
     for want in ["spring-boot:run", "bootRun", "javafx:run", "dev", "start"] {
         for sc in &scripts {
@@ -992,6 +1002,7 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
     if !matches!(kind.as_str(), "node" | "java") {
         picks.clear();
     }
+    picks.sort_by_key(|sc| is_front(&script_dir(dir, sc).0));
     let npm_script = picks.first().cloned();
     // Adresse du front lancé (Vite…), sinon du back (Spring Boot, Express)
     let local_url = default_url(dir, &picks).or(local_url);
@@ -1460,6 +1471,9 @@ mod tests {
         assert_eq!(java_run(&mono.join("client")), Some(("mvn", "javafx:run")));
         assert_eq!(web_port(&mono.join("client")), None);
         assert_eq!(default_url(&mono, &["client/javafx:run".into(), "server/dev".into()]).as_deref(), Some("http://localhost:5000"));
+        // JavaFX est l'interface : le type vient du back Node
+        assert!(is_front(&mono.join("client")) && !is_front(&mono.join("server")));
+        assert_eq!(detect_kind(&mono), "node");
         let _ = fs::remove_dir_all(&mono);
         let _ = fs::remove_dir_all(&dir);
     }
