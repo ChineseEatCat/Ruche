@@ -6,6 +6,7 @@ mod devmail;
 mod dumps;
 mod sqllog;
 mod routes;
+mod webhooks;
 mod setup;
 mod supabase;
 mod precheck;
@@ -156,6 +157,10 @@ pub fn run() {
             dumps::dumps_state,
             dumps::dumps_clear,
             routes::project_routes,
+            webhooks::webhooks_start,
+            webhooks::webhooks_stop,
+            webhooks::webhooks_state,
+            webhooks::webhooks_clear,
             sqllog::sql_log_start,
             sqllog::sql_log_stop,
             sqllog::sql_log_state,

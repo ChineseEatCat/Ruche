@@ -552,6 +552,21 @@ export interface ProjectRoute {
 }
 export const projectRoutes = (id: string) => invoke<ProjectRoute[]>("project_routes", { id });
 
+/** Webhooks reçus sur 127.0.0.1:8890 (gardés en mémoire seulement). */
+export interface Hook {
+  id: number;
+  time: number;
+  method: string;
+  path: string;
+  headers: [string, string][];
+  body: string;
+  size: number;
+}
+export const webhooksStart = () => invoke<void>("webhooks_start");
+export const webhooksStop = () => invoke<void>("webhooks_stop");
+export const webhooksState = () => invoke<{ running: boolean; port: number; hooks: Hook[] }>("webhooks_state");
+export const webhooksClear = () => invoke<void>("webhooks_clear");
+
 /** Vérification avant rendu : `file` relatif au projet (`/`). */
 export interface PrecheckFinding {
   level: "error" | "warning";

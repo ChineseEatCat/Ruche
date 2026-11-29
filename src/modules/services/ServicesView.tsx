@@ -5,6 +5,7 @@ import { killPortOwner, portOwner, type ProcessInfo, type ServiceConfig } from "
 import { DOT, loadLogs, restart, start, statusOf, stop } from "./services";
 import TunnelCard from "./TunnelCard";
 import DevMailCard from "./DevMailCard";
+import WebhooksCard from "./WebhooksCard";
 
 const LABEL = { running: "En marche", stopped: "Arrêté", error: "Erreur" };
 
@@ -157,6 +158,8 @@ export default function ServicesView() {
       </section>
 
       <DevMailCard />
+
+      <WebhooksCard />
     </div>
   );
 }
