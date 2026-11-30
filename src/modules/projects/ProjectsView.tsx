@@ -3,7 +3,7 @@ import {
   AlertTriangle, Bug, Download, CheckCircle2, Presentation, ShieldCheck, XCircle, CalendarClock, Camera, Code2, Database, FileArchive, History, FileText, FolderGit2, Globe, FolderOpen, GitBranch, Lock, Play, Plus, RefreshCw, RotateCw, Square, SquareTerminal, Trash2,
 } from "lucide-react";
 import { getState, navigate, setState, toast, useApp } from "../../lib/store";
-import { projectRucheWrite, projectLogs, projectLogTail, dockerContainers, nodeInstalls, javaInstalls, type Jdk, projectInspect, projectRemove, projectUpdate, serviceInstalls, vhostsApply, httpsStatus, httpsEnable, httpsDisable, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
+import { projectRucheWrite, projectLogs, projectLogTail, dockerContainers, nodeInstalls, javaInstalls, type Jdk, projectInspect, projectRemove, projectRelocate, projectUpdate, serviceInstalls, vhostsApply, httpsStatus, httpsEnable, httpsDisable, type Install, type NodeInstall, type Project, type ProjectFields, type ProjectInfo } from "../../lib/tauri";
 import {
   addProject, ago, installedEditors, projectFields as fields, KIND_LABELS, launchProject, npmKey, npmRunning, runLabel, isJavaScript, restartProject, stopProject, openEditor, openFolder, profileProjects,
 } from "./projects";
@@ -1337,6 +1337,13 @@ function ProjectDetail({ p }: { p: Project }) {
     inspect();
   }, [p.id]);
 
+  // Seulement pour ce PC : les autres PC synchronisés gardent leur dossier
+  const relocate = () =>
+    projectRelocate(p.id)
+      .then((np) => np && setState((s) => ({ projects: s.projects.map((x) => (x.id === np.id ? np : x)) })))
+      .then(inspect)
+      .catch((e) => toast(String(e)));
+
   const remove = () =>
     projectRemove(p.id)
       .then((projects) => {
@@ -1396,7 +1403,10 @@ function ProjectDetail({ p }: { p: Project }) {
       {info?.exists === false && (
         <div className="flex items-center gap-2 text-yellow">
           <AlertTriangle size={15} />
-          Dossier introuvable : il a peut-être été déplacé ou supprimé.
+          Dossier introuvable sur ce PC : déplacé, supprimé, ou projet venu d'un autre PC.
+          <button className="font-semibold text-accent hover:underline" onClick={relocate}>
+            Choisir son dossier sur ce PC
+          </button>
         </div>
       )}
 

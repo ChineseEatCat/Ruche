@@ -5,7 +5,7 @@
 //! l'éditeur d'une liste d'exécutables détectés ici, les services de `services.json`. Le frontend ne
 //! donne que des ids, un nom, une URL http(s) et des ids de profil.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -68,6 +68,10 @@ pub struct Project {
     /// Liens rapides : maquette, tableau de tâches, doc, serveur de recette…
     #[serde(default)]
     pub links: Vec<Link>,
+    /// Dossier du projet sur certains PC (nom du PC), s'il diffère de `path` : la synchronisation entre PC garde
+    /// le dossier de chacun. Une fois chargé, `path` est le dossier de ce PC et `paths[ce PC]` le dossier partagé.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paths: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -105,16 +109,50 @@ fn file(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("projects.json"))
 }
 
-pub(crate) fn load(app: &AppHandle) -> Result<Vec<Project>, String> {
-    match fs::read_to_string(file(app)?) {
-        Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
-        Err(_) => Ok(Vec::new()),
+fn pc() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_default()
+}
+
+/// Échange `path` et le dossier de ce PC (`paths[ce PC]`) : au chargement, puis à l'enregistrement pour remettre
+/// le dossier partagé dans `path`.
+pub(crate) fn localize(projects: &mut [Project]) {
+    let pc = pc();
+    for p in projects {
+        if let Some(local) = p.paths.get_mut(&pc) {
+            std::mem::swap(&mut p.path, local);
+        }
     }
 }
 
+pub(crate) fn load(app: &AppHandle) -> Result<Vec<Project>, String> {
+    let mut list: Vec<Project> = match fs::read_to_string(file(app)?) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string())?,
+        Err(_) => Vec::new(),
+    };
+    localize(&mut list);
+    Ok(list)
+}
+
 pub(crate) fn save(app: &AppHandle, projects: &[Project]) -> Result<(), String> {
-    let f = file(app)?;
-    crate::write_json(&f, projects)
+    let mut list = projects.to_vec();
+    localize(&mut list);
+    crate::write_json(&file(app)?, &list)
+}
+
+/// Dossier du projet sur ce PC seulement (les autres PC synchronisés gardent le leur). None = sélecteur annulé.
+#[tauri::command(async)]
+pub fn project_relocate(app: AppHandle, id: String) -> Result<Option<Project>, String> {
+    let Some(picked) = app.dialog().file().set_title("Dossier du projet sur ce PC").blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let dir = picked.into_path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+    let mut projects = load(&app)?;
+    let p = projects.iter_mut().find(|p| p.id == id).ok_or("projet inconnu")?;
+    let shared = std::mem::replace(&mut p.path, dir);
+    p.paths.entry(pc()).or_insert(shared);
+    let p = p.clone();
+    save(&app, &projects)?;
+    Ok(Some(p))
 }
 
 /// Retire un profil d'une liste ; un élément qui n'était que dans ce profil passe dans `fallback`.
@@ -1027,6 +1065,7 @@ pub(crate) fn add_dir(app: &AppHandle, profile_id: String, dir: &Path) -> Result
         profile_ids: vec![profile_id],
         last_opened: None,
         links: Vec::new(),
+        paths: BTreeMap::new(),
     };
     projects.push(project.clone());
     save(&app, &projects)?;
@@ -1428,6 +1467,21 @@ pub fn project_launch(app: AppHandle, id: String) -> Result<Vec<String>, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn path_per_pc() {
+        let json = serde_json::json!([{ "id": "1", "name": "a", "path": r"C:\dev\a", "kind": "node", "editor": null, "services": [],
+            "localUrl": null, "profileIds": [], "lastOpened": null }]);
+        let mut json = json;
+        json[0]["paths"][pc()] = r"D:\code\a".into();
+        let mut list: Vec<Project> = serde_json::from_value(json.clone()).unwrap();
+        localize(&mut list);
+        assert_eq!(list[0].path, r"D:\code\a");
+        // Enregistré : le dossier partagé revient dans `path`, celui de ce PC dans `paths`
+        localize(&mut list);
+        assert_eq!(serde_json::to_value(&list).unwrap()[0]["paths"], json[0]["paths"]);
+        assert_eq!(list[0].path, r"C:\dev\a");
+    }
 
     #[test]
     fn spring_boot_run() {

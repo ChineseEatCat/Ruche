@@ -166,14 +166,18 @@ pub fn agenda_remove(app: AppHandle, id: String) -> Result<Vec<Calendar>, String
 pub fn agenda_read(app: AppHandle, id: String, refresh: bool) -> Result<String, String> {
     let c = load(&app)?.into_iter().find(|c| c.id == id).ok_or("calendrier inconnu")?;
     let file = cache(&app, &c.id)?;
-    if let (true, Some(url)) = (refresh, &c.url) {
+    // Calendrier venu d'un autre PC (synchronisation) : pas encore de copie ici
+    if let (true, Some(url)) = (refresh || !file.is_file(), &c.url) {
         if let Ok(text) = fetch(url) {
             let _ = fs::create_dir_all(dir(&app)?);
             let _ = fs::write(&file, &text);
             return Ok(text);
         }
     }
-    fs::read_to_string(&file).map_err(|_| format!("{} : pas encore téléchargé", c.name))
+    fs::read_to_string(&file).map_err(|_| match c.url {
+        Some(_) => format!("{} : pas encore téléchargé", c.name),
+        None => format!("{} : fichier .ics importé sur un autre PC, à importer aussi sur celui-ci", c.name),
+    })
 }
 
 #[cfg(test)]

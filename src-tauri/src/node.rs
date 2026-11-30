@@ -35,6 +35,24 @@ fn ruche_dir() -> PathBuf {
     services::ruche_services().join("node")
 }
 
+/// Variable d'environnement de l'utilisateur, lue aussi dans le registre : nvm installé après le démarrage de Ruche.
+fn env_var(name: &str) -> Option<PathBuf> {
+    let v = std::env::var(name).ok().or_else(|| crate::winpath::user_env(name))?;
+    (!v.trim().is_empty()).then(|| PathBuf::from(v.trim()))
+}
+
+/// Dossiers des versions de nvm-windows : `root:` de son settings.txt (choisi à l'installation), NVM_HOME,
+/// puis les dossiers par défaut.
+fn nvm_roots() -> Vec<PathBuf> {
+    let home = env_var("NVM_HOME");
+    let root = home.as_ref().and_then(|h| fs::read_to_string(h.join("settings.txt")).ok()).and_then(|t| {
+        t.lines().find_map(|l| l.trim().strip_prefix("root:").map(|r| PathBuf::from(r.trim())))
+    });
+    let defaults = ["APPDATA", "LOCALAPPDATA"].map(|k| env_var(k).map(|d| d.join("nvm")));
+    // Mêmes versions vues deux fois : dédoublonnées par installs()
+    [root, home].into_iter().chain(defaults).flatten().collect()
+}
+
 /// Versions installées, les plus récentes d'abord (une seule entrée par version, Ruche en priorité).
 pub fn installs() -> Vec<NodeInstall> {
     let mut out = Vec::new();
@@ -46,14 +64,14 @@ pub fn installs() -> Vec<NodeInstall> {
     for (exe, name) in glob(&ruche_dir(), r"node*\node.exe") {
         add(exe, name.trim_start_matches("node").to_string(), "ruche");
     }
-    let nvm = std::env::var("NVM_HOME").map(PathBuf::from).or_else(|_| std::env::var("APPDATA").map(|d| PathBuf::from(d).join("nvm")));
-    if let Ok(nvm) = nvm {
-        for (exe, name) in glob(&nvm, r"v*\node.exe") {
+    for root in nvm_roots() {
+        for (exe, name) in glob(&root, r"v*\node.exe") {
             add(exe, name.trim_start_matches('v').to_string(), "nvm");
         }
     }
-    if let Ok(pf) = std::env::var("ProgramFiles") {
-        let exe = PathBuf::from(pf).join(r"nodejs\node.exe");
+    // Node.js installé, ou version active de nvm (lien NVM_SYMLINK, C:\Program Files\nodejs par défaut)
+    let system = [env_var("NVM_SYMLINK"), env_var("ProgramFiles").map(|pf| pf.join("nodejs"))];
+    for exe in system.into_iter().flatten().map(|d| d.join("node.exe")) {
         if let Some(v) = exe.is_file().then(|| version_of(&exe)).flatten() {
             add(exe, v, "system");
         }

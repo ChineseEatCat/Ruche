@@ -282,6 +282,7 @@ pub fn run() {
             github::github_notifications,
             github::github_mark_read,
             projects::project_remove,
+            projects::project_relocate,
             projects::project_inspect,
             projects::project_env_read,
             projects::project_env_write,

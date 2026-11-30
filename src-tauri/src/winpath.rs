@@ -47,14 +47,25 @@ pub struct PathReport {
 
 /// Valeur `Path` brute (variables `%…%` non remplacées).
 fn read(root: HKEY, key: PCWSTR) -> String {
+    read_value(root, key, w!("Path"))
+}
+
+/// Variable d'environnement de l'utilisateur dans le registre (créée après le démarrage de Ruche), `%…%` remplacés.
+pub(crate) fn user_env(name: &str) -> Option<String> {
+    let name = windows::core::HSTRING::from(name);
+    let v = read_value(HKEY_CURRENT_USER, USER_KEY, PCWSTR(name.as_ptr()));
+    (!v.is_empty()).then(|| expand(&v))
+}
+
+fn read_value(root: HKEY, key: PCWSTR, value: PCWSTR) -> String {
     let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
     let mut size = 0u32;
     unsafe {
-        if RegGetValueW(root, key, w!("Path"), flags, None, None, Some(&mut size)) != ERROR_SUCCESS {
+        if RegGetValueW(root, key, value, flags, None, None, Some(&mut size)) != ERROR_SUCCESS {
             return String::new();
         }
         let mut buf = vec![0u16; size as usize / 2 + 1];
-        if RegGetValueW(root, key, w!("Path"), flags, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) != ERROR_SUCCESS {
+        if RegGetValueW(root, key, value, flags, None, Some(buf.as_mut_ptr().cast()), Some(&mut size)) != ERROR_SUCCESS {
             return String::new();
         }
         let n = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());

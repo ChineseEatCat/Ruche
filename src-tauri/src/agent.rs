@@ -39,7 +39,9 @@ fn read_json<T: serde::de::DeserializeOwned + Default>(file: &str) -> T {
 }
 
 fn projects() -> Vec<Project> {
-    read_json("projects.json")
+    let mut list: Vec<Project> = read_json("projects.json");
+    crate::projects::localize(&mut list);
+    list
 }
 
 fn services() -> Vec<ServiceConfig> {

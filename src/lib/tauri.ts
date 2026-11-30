@@ -312,6 +312,8 @@ export const projectInstallDeps = (id: string, tool: string) => invoke<void>("pr
 export const projectsPending = () => invoke<Pending[]>("projects_pending");
 export const quitCancel = () => invoke<void>("quit_cancel");
 export const projectRemove = (id: string) => invoke<Project[]>("project_remove", { id });
+/** Dossier du projet sur ce PC seulement (null = annulé). */
+export const projectRelocate = (id: string) => invoke<Project | null>("project_relocate", { id });
 export const projectInspect = (id: string) => invoke<ProjectInfo>("project_inspect", { id });
 export const projectEditors = () => invoke<{ id: string; name: string }[]>("project_editors");
 export const projectLaunch = (id: string) => invoke<string[]>("project_launch", { id });

@@ -11,8 +11,9 @@ const KEYS = [
   "user", "profiles", "modules", "mailAccounts", "chatServices", "drives", "webSpaces", "categories", "homeLayouts",
   "notifications", "agendaEvents", "agendaReminder", "agendaAlternance", "offers", "apiRequests", "closeCheck",
 ] as const satisfies readonly (keyof Data)[];
-/** Fichiers de Rust partagés (services, système et notes dépendent des chemins de chaque PC). */
-const FILES = ["projects.json", "databases.json"];
+/** Fichiers de Rust partagés (services, système et notes dépendent des chemins de chaque PC ; dossier d'un projet
+ * propre à un PC : `paths` de projects.json). */
+const FILES = ["projects.json", "databases.json", "agenda.json"];
 
 interface Shared {
   data: Record<string, unknown>;

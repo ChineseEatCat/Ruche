@@ -14,7 +14,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 /// Fichiers de Rust inclus dans l'export, avec leur vérification à l'import.
-const FILES: [&str; 6] = ["projects.json", "services.json", "databases.json", "notes.json", "system.json", "github.json"];
+const FILES: [&str; 7] = ["projects.json", "services.json", "databases.json", "notes.json", "system.json", "github.json", "agenda.json"];
 const MAX: usize = 20_000_000;
 
 fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -31,6 +31,7 @@ fn valid(name: &str, v: &Value) -> bool {
         "system.json" => serde_json::from_value::<crate::system::System>(v).is_ok(),
         "github.json" => serde_json::from_value::<crate::github::Config>(v).is_ok(),
         "notes.json" => v.is_object(),
+        "agenda.json" => serde_json::from_value::<Vec<crate::agenda::Calendar>>(v).is_ok(),
         _ => false,
     }
 }
