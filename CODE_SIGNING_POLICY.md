@@ -12,8 +12,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 
 | Rôle | Personne |
 |---|---|
-| Auteur et relecteur | [Noann (@ChineseEatCat)](https://github.com/ChineseEatCat) |
-| Approbateur des signatures | [Noann (@ChineseEatCat)](https://github.com/ChineseEatCat) |
+| Auteur et relecteur | [ChineseEatCat](https://github.com/ChineseEatCat) |
+| Approbateur des signatures | [ChineseEatCat](https://github.com/ChineseEatCat) |
 
 Chaque demande de signature est approuvée à la main dans SignPath. Les comptes GitHub et SignPath des membres utilisent l'authentification à deux facteurs.
 
