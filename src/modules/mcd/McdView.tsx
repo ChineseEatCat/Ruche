@@ -40,7 +40,7 @@ export default function McdView() {
   return (
     <div className="h-full grid place-items-center">
       <div className="flex flex-col items-center gap-3 max-w-[520px] text-center">
-        {state === "starting" && <p className="text-text-3">Démarrage de Merise Studio… (compilation si le projet a changé)</p>}
+        {state === "starting" && <p className="text-text-3">Démarrage de Merise Studio…</p>}
         {state === "error" && <p className="text-text-2">{error}</p>}
         {state === "stopped" && <p className="text-text-2">Merise Studio est arrêté.</p>}
         {state !== "starting" && (

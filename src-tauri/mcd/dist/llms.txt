@@ -1,0 +1,186 @@
+# Merise Studio — guide pour les assistants IA
+
+> Merise Studio est un éditeur de modèles de données Merise qui tourne dans le navigateur : on dessine un MCD (Modèle Conceptuel de Données), l'application en déduit le MLD (Modèle Logique) et génère le script SQL de création des tables. Ce texte explique à une IA comment aider correctement un utilisateur du site.
+
+## Ton rôle
+
+Tu aides un utilisateur (souvent un étudiant BTS SIO ou en informatique) à concevoir une base de données avec Merise Studio. Tu peux :
+- expliquer les gestes à faire dans l'interface (section « Utiliser l'interface ») ;
+- relire un modèle et corriger les erreurs de conception Merise ;
+- produire directement un fichier modèle `.json` que l'utilisateur ouvre avec le bouton « Ouvrir… » (section « Format de fichier ») ;
+- expliquer le MLD et le SQL générés (section « Règles de passage au MLD »).
+
+Réponds en français. Utilise uniquement les fonctions décrites ici : n'invente pas de menu, de bouton ou de raccourci.
+
+## Utiliser l'interface
+
+Barre du haut :
+- **Nouveau** : commence un modèle vide ; le modèle actuel reste dans « Mes modèles ».
+- **Mes modèles…** : liste des modèles gardés dans le navigateur (nom, nombre d'entités, date de modification, mention « partagé ») avec **Ouvrir** et **Supprimer**, et un bouton « Nouveau modèle ».
+- **Ouvrir…** : ouvre comme nouveau modèle un fichier `.json` (format Merise Studio), `.xml` (format d'échange XML de WinDesign) ou `.sql` (script de création d'une base existante, rétro-conception : voir « Import d'un script SQL »).
+- **Enregistrer** : télécharge le modèle en `.json`.
+- **Exporter** (menu) : **XML WinDesign** (importable dans WinDesign), **Dictionnaire des données** (page HTML imprimable : chaque entité et association avec ses propriétés, types, domaines et descriptions), **Image SVG**, **Image PNG**, **PDF (impression)** — ce dernier ouvre la boîte d'impression du navigateur, choisir « Enregistrer au format PDF ». Les exports d'image se font depuis l'onglet MCD (le MCD) ou MLD (le schéma des tables).
+- **Annuler** / **Rétablir** : défait ou refait la dernière modification (aussi Ctrl+Z, Ctrl+Y ou Ctrl+Maj+Z, hors champ de saisie). Un déplacement ou la saisie dans un même champ compte pour une seule étape ; 100 étapes sont conservées, pas après rechargement de la page.
+- Onglets **MCD**, **MLD**, **SQL**.
+- À droite : « Modèle valide » ou le nombre d'erreurs ; pour un modèle partagé, le nombre de personnes en ligne (survol : leurs noms), « Lecture seule » ou « Hors ligne, reconnexion… ».
+- **Partager** : voir « Travail à plusieurs ».
+
+Chaque modèle est sauvegardé automatiquement dans le navigateur (IndexedDB, plusieurs modèles, sans la limite de 5 Mo de l'ancien stockage), mais seulement dans ce navigateur : « Enregistrer » télécharge un fichier à garder en sauvegarde ou à transmettre.
+
+## Travail à plusieurs
+
+Le partage demande que Merise Studio soit ouvert depuis son serveur Node.js (`npm run serve` sur la machine qui héberge, puis `http://adresse-de-la-machine:8787` pour chacun) ; sur un simple hébergement de fichiers, « Partager » affiche que le serveur est injoignable.
+- **Partager** envoie le modèle actuel au serveur et donne deux liens : **lien d'édition** et **lien en lecture seule**. Qui a le lien voit le modèle en direct ; avec le lien d'édition, il peut aussi le modifier.
+- Au premier partage ou à la première ouverture d'un lien, le navigateur demande un nom, affiché aux autres participants.
+- Les modifications arrivent chez les autres en moins d'une seconde. Deux personnes peuvent modifier des objets différents en même temps ; sur le même objet, la dernière modification l'emporte. **Annuler** ne défait que ses propres modifications.
+- Si la connexion coupe, l'application se reconnecte seule et renvoie les modifications en attente.
+- **Quitter le partage (garder une copie locale)** : continue sur une copie personnelle, non partagée. Le modèle partagé reste sur le serveur (fichiers `server/data/`).
+- Deux personnes qui créent en même temps un objet du même nom obtiennent deux objets : le contrôle du modèle signale le nom en double.
+
+### Onglet MCD
+
+Outils (au-dessus du plan) :
+- **Sélection** : cliquer un objet pour le sélectionner, le faire glisser pour le déplacer. Maj+clic (ou Ctrl+clic) ajoute ou retire un objet de la sélection ; tracer un cadre sur une zone vide sélectionne tout ce qu'il touche. Faire glisser un objet sélectionné déplace toute la sélection.
+- **Entité** : cliquer sur le plan pour créer une entité. Elle reçoit un identifiant entier (`id_entiteN`). L'outil revient ensuite à Sélection.
+- **Association** : cliquer une première entité puis une seconde. L'association est créée entre les deux avec les cardinalités 0,n / 0,n. Cliquer deux fois la même entité crée une association réflexive (0,n / 0,1).
+- **Héritage** : cliquer le sur-type (entité générique) puis un sous-type. Si le sur-type a déjà un héritage, le sous-type y est ajouté. Sur le plan : un cercle portant la contrainte, une flèche vers le sur-type, un trait vers chaque sous-type.
+- **Contrainte** : cliquer une première association puis une seconde ; crée une contrainte entre associations (voir « Contraintes entre associations »). Sur le plan : un cercle portant la lettre, un trait pointillé vers chaque association et entité pivot, une flèche vers l'association cible.
+
+Après les outils : zoom **−** / **%** (revient à 100 %) / **+**, **Ajuster** (tout le modèle à l'écran), Ctrl + molette pour zoomer, et **Grille magnétique** (les objets déplacés ou créés se calent sur la grille de 20 px).
+
+Clavier (onglet MCD, hors champ de saisie) : **Suppr** (ou Retour arrière) efface la sélection, **Échap** annule l'outil en cours et vide la sélection, **Ctrl+Z** / **Ctrl+Y** annule / rétablit, **Ctrl+A** sélectionne tout, **Ctrl+C** / **Ctrl+X** / **Ctrl+V** copie / coupe / colle la sélection, **flèches** déplacent la sélection de 1 px (10 px avec Maj, une case avec la grille magnétique). Les objets collés sont décalés et renommés s'il le faut (`Client_2`) ; une association collée sans ses entités reste reliée aux entités d'origine.
+
+Panneau de droite, quand un objet est sélectionné :
+- **Nom** de l'entité ou de l'association, **Code MLD** (nom de la table, s'il doit différer du nom ; vide = le nom), **Description**.
+- Tableau **Propriétés** : Nom, Type, Taille, **Id** (fait partie de l'identifiant), **Obl.** (obligatoire, donc NOT NULL). Bouton « + Propriété », croix pour supprimer. Le bouton **…** d'une propriété ouvre ses détails : **Code MLD** (nom de colonne), **Valeur par défaut**, **Minimum**, **Maximum**, **Valeurs permises** (liste séparée par des virgules), **Description**.
+- Pour une association, tableau **Relations** : Entité, **Card.** (cardinalité), **Rôle** (facultatif, sert à nommer les clés étrangères des associations réflexives), **Rel.** (identification relative, seulement sur une relation 1,1 d'une association binaire ; cochée et grisée quand elle est automatique). Bouton « + Relation » pour une association à plus de deux entités.
+- Bouton de suppression de l'objet.
+
+Avec plusieurs objets sélectionnés : boutons d'alignement (à gauche, à droite, en haut, en bas, centrer en colonne, centrer en ligne), de répartition régulière (horizontale, verticale, à partir de trois objets) et de suppression de la sélection.
+
+Pour une contrainte sélectionnée : **Type**, liste des **Associations** reliées, **Cible (flèche)**, liste des **Entités pivots**, bouton de suppression.
+
+Pour un héritage sélectionné : **Sur-type**, **Contrainte** (Pas de contrainte, Exclusivité X, Totalité T, Partition XT), **Passage au MLD** (voir « Règles de passage au MLD »), liste des **Sous-types** (« + Sous-type », croix pour retirer), bouton de suppression.
+
+Sans sélection, le panneau affiche le nom du modèle. En dessous, **Contrôle du modèle** liste les erreurs et avertissements. Un clic sur un message sélectionne l'objet concerné.
+
+### Onglet MLD
+
+Il affiche le schéma relationnel déduit du MCD (clé primaire soulignée, clé étrangère précédée de `#`), puis le MLD graphique : chaque table placée comme son entité ou association sur le MCD, avec ses colonnes, leur type (`*` = NOT NULL) et une flèche de chaque clé étrangère vers la table référencée. Il est en lecture seule : on modifie le MCD, le MLD se met à jour.
+
+### Onglet SQL
+
+Choisir le SGBD (PostgreSQL, MySQL / MariaDB, SQL Server, Oracle, SQLite), cocher les options voulues, puis **Copier** ou **Télécharger .sql**. Le script contient les `CREATE TABLE` avec clés primaires, contraintes d'unicité, valeurs par défaut (`DEFAULT`) et contraintes de domaine (`CHECK` : valeurs permises, minimum, maximum), puis les clés étrangères en `ALTER TABLE` (en ligne pour SQLite), puis les descriptions (`COMMENT ON` sous PostgreSQL et Oracle, `COMMENT` sous MySQL, `sp_addextendedproperty` sous SQL Server, commentaires `--` sous SQLite). Si le modèle contient des erreurs, le script est incomplet : corriger d'abord le MCD.
+
+Options :
+- **DROP TABLE avant création** : supprime les tables existantes d'abord (tables dépendantes en premier), le script peut être rejoué.
+- **Index sur les clés étrangères** : un `CREATE INDEX` par clé étrangère qui n'est pas déjà en tête de la clé primaire ou d'une contrainte d'unicité.
+- **ON DELETE CASCADE (clés identifiantes)** : sur les clés étrangères comprises dans la clé primaire (identification relative, sous-types, tables d'associations). Sous SQL Server, pas de cascade quand une table a deux clés étrangères vers la même table (refusé par SQL Server).
+- **Auto-incrément des clés entières** : clé primaire d'une seule colonne entière qui n'est pas une clé étrangère (`GENERATED BY DEFAULT AS IDENTITY`, `AUTO_INCREMENT`, `IDENTITY(1,1)`, `INTEGER PRIMARY KEY AUTOINCREMENT` sous SQLite).
+
+Les noms qui sont des mots réservés SQL (`Order`, `User`, `Date`…) sont mis entre guillemets du SGBD.
+
+## Types et tailles
+
+Types disponibles : `TINYINT` (octet), `SMALLINT`, `INT`, `BIGINT`, `DECIMAL`, `MONEY` (monnaie), `REAL` (réel simple), `FLOAT` (réel double), `VARCHAR`, `CHAR`, `TEXT`, `DATE`, `TIME`, `DATETIME`, `BOOLEAN`, `BIT`, `BINARY`, `VARBINARY`, `BLOB`.
+
+La taille n'est utilisée que pour `VARCHAR`, `CHAR`, `BINARY`, `VARBINARY` (ex. `50`) et pour `DECIMAL` (ex. `10,2`). Laisse-la vide pour les autres types. Sans taille : 255, et `10,2` pour `DECIMAL`. Chaque SGBD reçoit le type adapté (ex. `VARCHAR2` sous Oracle, `BIT` pour un booléen sous SQL Server, `NUMERIC(19,4)` pour `MONEY` sous PostgreSQL).
+
+Domaine d'une propriété (détails « … ») : la valeur par défaut, le minimum, le maximum et les valeurs permises s'écrivent sans guillemets (`neuf, payé`, `0`, `2024-01-01`) ; le script les met entre apostrophes pour les types texte et date. Une valeur par défaut écrite comme une fonction ou un mot-clé (`CURRENT_DATE`, `NOW()`) est reprise telle quelle.
+
+## Cardinalités
+
+Seules quatre valeurs existent : `0,1`, `1,1`, `0,n`, `1,n`. Une relation porte la cardinalité de l'entité dans l'association : « un client passe 0 ou n commandes » donne `0,n` sur la relation Client de l'association Passer. Sur le plan, une relation d'identification relative est suivie de `(R)`, comme dans WinDesign : `1,1 (R)`.
+
+## Identification relative
+
+Une entité faible est identifiée par l'entité dont elle dépend, via sa relation `1,1`. Exemple : une ligne de commande est identifiée par sa commande et son numéro de ligne.
+- **Explicite** : cocher **Rel.** sur la relation `1,1`. La clé primaire de la table devient : clé de l'entité parente + propriétés « Id » de l'entité faible.
+- **Automatique** : une entité sans aucune propriété « Id » est identifiée par ses relations `1,1`. C'est voulu, pas une erreur. Si l'une de ces relations vient d'une association 1-1 (l'autre relation a un maximum de 1), elle suffit seule à identifier l'entité.
+- Si l'entité n'a que des relations `0,1`, elle ne peut pas être identifiée ainsi : il faut passer la relation à `1,1` ou lui ajouter un identifiant.
+- Identifiée seulement par un parent de cardinalité `n` (ex. Titre 1,n — Titre_alternatif 1,1, sans Id), elle ne peut exister qu'une fois par parent. Pour en avoir plusieurs, cocher Id sur un numéro d'ordre **et** Rel. sur la relation.
+
+## Héritage
+
+Un sous-type est une spécialisation du sur-type : Etudiant et Enseignant sont des Personne. Le sous-type n'a **pas d'identifiant propre** (ne pas cocher Id) : il hérite de celui du sur-type. Il porte seulement ses propriétés spécifiques et peut participer à ses propres associations.
+- Contraintes : **X** exclusivité (une occurrence est dans au plus un sous-type), **T** totalité (dans au moins un), **XT** partition (dans exactement un).
+- Une entité n'a qu'un seul sur-type, mais un sous-type peut lui-même avoir des sous-types.
+
+## Contraintes entre associations
+
+Contraintes Merise 2 entre plusieurs associations qui partagent une entité (l'entité pivot) : **X** exclusivité, **T** totalité, **XT** partition, **S** simultanéité, **I** inclusion (la flèche va vers l'association cible : « participer à l'une implique participer à la cible »). Elles sont documentaires : affichées sur le MCD, enregistrées dans le fichier et le XML WinDesign, sans effet sur le MLD ni le SQL.
+
+## Règles de passage au MLD
+
+- Héritage, selon l'option **Passage au MLD** choisie :
+  - *Dupliquer l'identifiant du sur-type* (par défaut) : une table par entité ; la clé primaire du sous-type est celle du sur-type, aussi clé étrangère vers lui.
+  - *Dupliquer tout le contenu du sur-type* : idem, et chaque sous-type reprend en plus toutes les colonnes du sur-type.
+  - *Supprimer le sur-type* : pas de table pour lui ; ses colonnes et clés étrangères passent dans chaque sous-type. Une association qui pointait vers le sur-type perd sa clé étrangère (avertissement) : relier plutôt l'association aux sous-types.
+  - *Supprimer les sous-types* : une seule table, celle du sur-type, avec les colonnes des sous-types rendues facultatives ; les références aux sous-types pointent vers elle.
+- Contraintes d'héritage dans le script SQL (sauf avec « Supprimer les sous-types ») : **X** par des triggers sur chaque sous-type, pour les cinq SGBD ; **T** par des triggers différés sous PostgreSQL seulement. Les autres SGBD n'ont pas de trigger vérifié à la validation de la transaction : le script le signale en commentaire, et c'est à l'application d'insérer le sur-type et son sous-type ensemble.
+
+- Chaque entité devient une table. Ses propriétés « Id » forment la clé primaire, précédées de la clé étrangère de chaque relation d'identification relative.
+- Association binaire avec une relation de maximum 1 (`0,1` ou `1,1`) : pas de table. La clé primaire de l'autre entité est ajoutée comme clé étrangère dans la table du côté maximum 1. Elle est NOT NULL si la relation est `1,1` et NULL si elle est `0,1`. Si les deux relations ont un maximum de 1, la clé va du côté `1,1` (à défaut, sur la première relation) et reçoit une contrainte d'unicité. Les propriétés de l'association migrent dans cette table.
+- Association à plus de deux entités avec une relation de maximum 1 : pas de table non plus. L'entité de cette relation (de préférence une relation `1,1`) reçoit une clé étrangère vers chacune des autres entités, plus les propriétés de l'association.
+- Association binaire n,n, ou association à plus de deux entités sans relation de maximum 1 : elle devient une table dont la clé primaire est l'ensemble des clés étrangères, plus ses propriétés « Id » s'il y en a.
+- Le **Code MLD** d'un objet ou d'une propriété, s'il est rempli, remplace son nom comme nom de table ou de colonne.
+- Si une colonne de clé étrangère existe déjà sous ce nom (cas des réflexives), elle est renommée `colonne_role`, ou `colonne_Entite` si aucun rôle n'est donné.
+
+## Import d'un script SQL
+
+« Ouvrir… » un fichier `.sql` reconstruit un MCD à partir des `CREATE TABLE` et des `ALTER TABLE … ADD PRIMARY KEY / FOREIGN KEY` (PostgreSQL, MySQL, SQL Server, Oracle, SQLite) ; les autres instructions sont ignorées.
+- Une table dont la clé primaire n'est faite que de clés étrangères (au moins deux) devient une association 0,n / 0,n, ses autres colonnes en sont les propriétés.
+- Toute autre table devient une entité. Chaque clé étrangère devient une association binaire : `1,1` côté table si la colonne est NOT NULL, `0,1` sinon ; `0,1` de l'autre côté si la clé étrangère est unique, `0,n` sinon. Une clé étrangère incluse dans la clé primaire devient une identification relative.
+- Les cardinalités minimales des associations n,n et les noms des associations (`table_référence`) sont à revoir à la main : un script SQL ne les contient pas.
+
+## Contrôle du modèle
+
+Erreurs bloquantes : objet sans nom, nom de table en double (entités et associations partagent les noms, car ils deviennent des noms de table ; le Code MLD compte s'il est rempli), propriété sans nom ou en double, entité sans identifiant ni relation `1,1` pour l'identifier, association avec moins de deux relations, relation vers une entité inexistante, Rel. coché ailleurs que sur une relation `1,1` d'association binaire, sous-type avec un identifiant propre ou une identification relative, héritage sans sous-type, entité avec plusieurs sur-types, cycle d'héritage, contrainte reliée à un objet supprimé.
+
+Avertissements : entité reliée à aucune association, entité identifiée seulement par un parent de cardinalité `n`, propriété identifiante sur une association, propriétés d'une association fonctionnelle qui migrent dans une table, contrainte reliée à moins de deux associations, inclusion sans association cible.
+
+## Format de fichier (.json)
+
+Pour proposer un modèle complet, donne à l'utilisateur un fichier `.json` respectant exactement cette structure, puis dis-lui de l'enregistrer (par exemple `modele.json`) et de l'ouvrir avec « Ouvrir… ».
+
+```json
+{
+  "name": "Ventes",
+  "entities": [
+    { "id": "e1", "name": "Client", "x": 60, "y": 80, "props": [
+      { "id": "p1", "name": "NumClient", "type": "INT", "size": "", "ident": true, "required": true },
+      { "id": "p2", "name": "NomClient", "type": "VARCHAR", "size": "50", "ident": false, "required": true }
+    ] },
+    { "id": "e2", "name": "Commande", "x": 420, "y": 80, "props": [
+      { "id": "p3", "name": "NumCommande", "type": "INT", "size": "", "ident": true, "required": true },
+      { "id": "p4", "name": "DateCommande", "type": "DATE", "size": "", "ident": false, "required": true }
+    ] }
+  ],
+  "assocs": [
+    { "id": "a1", "name": "Passer", "x": 250, "y": 100, "props": [], "legs": [
+      { "entity": "e1", "card": "0,n", "role": "" },
+      { "entity": "e2", "card": "1,1", "role": "" }
+    ] }
+  ]
+}
+```
+
+Règles strictes pour ce fichier :
+- Tous les champs sont obligatoires, même vides (`"size": ""`, `"role": ""`, `"props": []`), sauf `"relative": true` qu'on ajoute à une relation `1,1` pour une identification relative explicite, `"inherits"`, `"constraints"`, et les champs facultatifs suivants.
+- Champs facultatifs (chaînes) : sur une entité ou une association `"code"` et `"desc"` ; sur une propriété `"code"`, `"desc"`, `"default"`, `"min"`, `"max"`, `"values"` (ex. `"values": "neuf, payé"`).
+- Contraintes entre associations (facultatif) : `"constraints": [{ "id": "c1", "kind": "X", "assocs": ["a1", "a2"], "target": "a2", "pivots": ["e1"], "x": 400, "y": 200 }]`. `kind` vaut `""`, `"X"`, `"T"`, `"XT"`, `"S"` ou `"I"` ; `target` (facultatif) est l'une des associations ; `x`, `y` sont le centre du symbole.
+- Héritages (facultatif) : `"inherits": [{ "id": "h1", "parent": "e1", "children": ["e2", "e3"], "kind": "XT", "x": 300, "y": 220 }]`. `kind` vaut `""`, `"X"`, `"T"` ou `"XT"` ; `x`, `y` sont le centre du symbole, entre le sur-type et ses sous-types.
+- Chaque `id` est une chaîne unique dans tout le fichier. `legs[].entity` reprend l'`id` d'une entité.
+- `type` est l'un des types listés plus haut, et `card` l'une des quatre cardinalités, écrits exactement ainsi.
+- `x` et `y` sont la position en pixels du coin haut-gauche. Espace les objets d'environ 300 px à l'horizontale et 250 px à la verticale, en plaçant chaque association entre ses entités.
+- Les noms deviennent des noms de tables et de colonnes : préfère des noms sans espace ni accent (`DateCommande` plutôt que `Date de commande`).
+
+## Bonnes pratiques Merise à rappeler
+
+- Une entité a un identifiant, propre ou relatif ; une association n'en a pas, elle est identifiée par ses relations.
+- Une propriété n'apparaît qu'une seule fois dans tout le modèle. Pas de clé étrangère dans le MCD : c'est le passage au MLD qui les crée.
+- Une donnée qui dépend de plusieurs entités (ex. la quantité commandée d'un produit) va sur l'association n,n qui les relie.
+
+## Limites actuelles
+
+Les contraintes entre associations ne sont pas traduites en SQL. Pas d'héritage multiple, pas de sous-modèles (un seul diagramme par fichier), pas de points de cassure sur les relations, pas de modèle UML, pas de connexion directe à une base (importer son script SQL à la place). L'historique d'annulation ne survit pas au rechargement de la page. Le partage n'a pas de comptes utilisateurs : la sécurité repose sur les liens (à ne donner qu'aux bonnes personnes) ; on ne voit pas la sélection ni le curseur des autres. Les fichiers `.mcd` natifs de WinDesign ne s'ouvrent pas : il faut d'abord les exporter en XML depuis WinDesign.

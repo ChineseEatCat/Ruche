@@ -728,7 +728,7 @@ Signature Authenticode (18/12/2026) : le Contrôle intelligent des applications 
   - valeurs sensibles masquées par défaut (clés contenant `PASSWORD`, `SECRET`, `KEY`, `TOKEN`) ;
   - jamais de valeurs `.env` dans les logs ni dans la sauvegarde.
 - **MCD / MLD** : l'utilisateur a déjà un projet séparé qui recrée WinDesign.
-  - **Intégré** : module « MCD / MLD » (section Développement). Ruche compile `dist/` si les sources ont changé, lance `npm run server` (port 8787, sert l'app et le partage) et l'affiche dans une webview `web/mcd`, sans accès aux commandes.
+  - **Intégré** : module « MCD / MLD » (section Développement), livré avec Ruche (`src-tauri/mcd`, ressource de l'installeur ; mise à jour par `npm run mcd:sync` : tests, build, `dist/` et serveur en un fichier `server.mjs`). Avec Node.js : `server.mjs` sur 127.0.0.1:8787 (app et partage, salles dans `mcd` du dossier de données) ; sans Node.js : fichiers servis par Ruche sur le même port, sans partage. Affiché dans une webview `web/mcd`, sans accès aux commandes.
   - Projet : `A:\Prog\Outils\WinDesign\app` (« Merise Studio », Vite + React).
   - Commande : `npm run dev`, adresse `http://localhost:5173`. Le partage demande en plus `npm run server` (port 8787).
 - **Mini testeur d'API** *(fait, Outils dev)* : requêtes HTTP (méthode, en-têtes, corps JSON), historique, collections par projet.

@@ -5,6 +5,7 @@
   "version": "0.10.0",
   "type": "module",
   "scripts": {
+    "mcd:sync": "node scripts/mcd-sync.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
