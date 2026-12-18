@@ -102,7 +102,7 @@ function UpdateRow() {
   };
   const btn = "h-[34px] px-3.5 rounded-[8px] font-semibold border border-border bg-surface hover:bg-surface-2 disabled:opacity-60";
   return (
-    <Row label="Mises à jour" hint={`Version ${version}. ${state === "latest" ? "Ruche est à jour." : "Les nouvelles versions viennent des releases GitHub du dépôt (connexion au module GitHub requise)."}`}>
+    <Row label="Mises à jour" hint={`Version ${version}. ${state === "latest" ? "Ruche est à jour." : "Les nouvelles versions viennent des releases GitHub du dépôt."}`}>
       {typeof state === "object" ? (
         <button className="h-[34px] px-3.5 rounded-[8px] font-semibold bg-accent text-white" onClick={install}>
           Installer la {state.version} et redémarrer

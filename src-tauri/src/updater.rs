@@ -1,5 +1,4 @@
-//! Mises à jour de Ruche depuis les releases GitHub du dépôt : tout passe par l'API, avec la connexion du
-//! module GitHub si elle existe (seule voie tant que le dépôt est privé), sinon sans compte (dépôt public).
+//! Mises à jour de Ruche depuis les releases GitHub du dépôt public, sans compte GitHub.
 //! L'installeur n'est lancé qu'après vérification de sa signature avec la clé publique ci-dessous.
 use std::fs;
 use std::process::Command;
@@ -28,26 +27,20 @@ struct Release {
     sig: String,
 }
 
-fn get(app: &AppHandle, path: &str) -> Result<serde_json::Value, String> {
-    if github::connected() { github::api(app, "GET", path) } else { github::public_get(path) }
-}
-
 /// Dernière release si elle est plus récente que la version installée.
 fn latest(app: &AppHandle) -> Result<Option<Release>, String> {
-    let v = get(app, &format!("/repos/{REPO}/releases/latest")).map_err(|e| {
-        if e.contains("Not Found") { "dépôt de Ruche introuvable : privé, connecte-toi à GitHub (module GitHub) avec un compte qui y a accès".to_string() } else { e }
-    })?;
+    let v = github::public_get(&format!("/repos/{REPO}/releases/latest"))?;
     let version = v["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').to_string();
     let remote = semver::Version::parse(&version).map_err(|_| format!("version de release invalide : {version}"))?;
     if remote <= app.package_info().version {
         return Ok(None);
     }
-    // URL d'API de chaque fichier (les liens de téléchargement du site ne marchent pas sur un dépôt privé)
+    // Lien de téléchargement public de chaque fichier
     let asset = |suffix: &str| {
         v["assets"].as_array().into_iter().flatten()
             .find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(suffix)))
-            .and_then(|a| a["url"].as_str())
-            .filter(|u| u.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/")))
+            .and_then(|a| a["browser_download_url"].as_str())
+            .filter(|u| u.starts_with(&format!("https://github.com/{REPO}/releases/download/")))
             .map(String::from)
     };
     Ok(Some(Release {
@@ -75,10 +68,10 @@ pub fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
 }
 
 /// Notes de la release de la version installée (fenêtre « Nouveautés » après une mise à jour).
-/// None sans release pour cette version (ou dépôt privé sans connexion GitHub).
+/// None sans release pour cette version.
 #[tauri::command(async)]
 pub fn release_notes(app: AppHandle) -> Option<String> {
-    let v = get(&app, &format!("/repos/{REPO}/releases/tags/v{}", app.package_info().version)).ok()?;
+    let v = github::public_get(&format!("/repos/{REPO}/releases/tags/v{}", app.package_info().version)).ok()?;
     v["body"].as_str().filter(|b| !b.trim().is_empty()).map(String::from)
 }
 
