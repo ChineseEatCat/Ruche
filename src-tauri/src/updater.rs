@@ -1,5 +1,5 @@
-//! Mises à jour de Ruche depuis les releases GitHub du dépôt (privé) : tout passe par l'API avec la
-//! connexion du module GitHub, il faut donc un compte qui a accès au dépôt.
+//! Mises à jour de Ruche depuis les releases GitHub du dépôt : tout passe par l'API, avec la connexion du
+//! module GitHub si elle existe (seule voie tant que le dépôt est privé), sinon sans compte (dépôt public).
 //! L'installeur n'est lancé qu'après vérification de sa signature avec la clé publique ci-dessous.
 use std::fs;
 use std::process::Command;
@@ -28,13 +28,14 @@ struct Release {
     sig: String,
 }
 
+fn get(app: &AppHandle, path: &str) -> Result<serde_json::Value, String> {
+    if github::connected() { github::api(app, "GET", path) } else { github::public_get(path) }
+}
+
 /// Dernière release si elle est plus récente que la version installée.
 fn latest(app: &AppHandle) -> Result<Option<Release>, String> {
-    if !github::connected() {
-        return Err("connecte-toi à GitHub (module GitHub) pour recevoir les mises à jour".into());
-    }
-    let v = github::api(app, "GET", &format!("/repos/{REPO}/releases/latest")).map_err(|e| {
-        if e.contains("Not Found") { "ton compte GitHub n'a pas accès au dépôt de Ruche".to_string() } else { e }
+    let v = get(app, &format!("/repos/{REPO}/releases/latest")).map_err(|e| {
+        if e.contains("Not Found") { "dépôt de Ruche introuvable : privé, connecte-toi à GitHub (module GitHub) avec un compte qui y a accès".to_string() } else { e }
     })?;
     let version = v["tag_name"].as_str().unwrap_or_default().trim_start_matches('v').to_string();
     let remote = semver::Version::parse(&version).map_err(|_| format!("version de release invalide : {version}"))?;
@@ -74,13 +75,10 @@ pub fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
 }
 
 /// Notes de la release de la version installée (fenêtre « Nouveautés » après une mise à jour).
-/// None sans connexion GitHub ou sans release pour cette version.
+/// None sans release pour cette version (ou dépôt privé sans connexion GitHub).
 #[tauri::command(async)]
 pub fn release_notes(app: AppHandle) -> Option<String> {
-    if !github::connected() {
-        return None;
-    }
-    let v = github::api(&app, "GET", &format!("/repos/{REPO}/releases/tags/v{}", app.package_info().version)).ok()?;
+    let v = get(&app, &format!("/repos/{REPO}/releases/tags/v{}", app.package_info().version)).ok()?;
     v["body"].as_str().filter(|b| !b.trim().is_empty()).map(String::from)
 }
 

@@ -51,8 +51,7 @@ pub struct Login {
 // ---------- HTTP ----------
 
 enum Input<'a> {
-    /// Requête anonyme (tests).
-    #[cfg(test)]
+    /// Requête anonyme (dépôt public).
     None,
     /// Jeton : en-tête Authorization lu par curl sur stdin.
     Token(&'a str),
@@ -78,7 +77,6 @@ fn request(method: &str, url: &str, input: Input) -> Result<(u16, Value), String
             cmd.args(["--data-binary", "@-"]);
             body
         }
-        #[cfg(test)]
         Input::None => String::new(),
     };
     cmd.arg(url).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -104,13 +102,17 @@ pub(crate) fn connected() -> bool {
     secrets::get(SECRET).is_some()
 }
 
-/// Télécharge un fichier de release par l'API (seule voie sur un dépôt privé) vers `dest`.
+/// Télécharge un fichier de release par l'API vers `dest`, avec le jeton s'il y en a un (dépôt privé).
 /// curl ne renvoie pas l'en-tête Authorization à l'hôte de stockage vers lequel GitHub redirige.
 pub(crate) fn download(asset_url: &str, dest: &std::path::Path) -> Result<(), String> {
-    let token = secrets::get(SECRET).ok_or("non connecté à GitHub")?;
+    let token = secrets::get(SECRET);
     let mut cmd = Command::new(services::system32("curl.exe"));
     cmd.args(["-sSfL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "600", "-A", "Ruche"])
-        .args(["-H", "Accept: application/octet-stream", "-H", "@-", "-o"])
+        .args(["-H", "Accept: application/octet-stream"]);
+    if token.is_some() {
+        cmd.args(["-H", "@-"]);
+    }
+    cmd.arg("-o")
         .arg(dest)
         .arg(asset_url)
         .stdin(Stdio::piped())
@@ -118,12 +120,21 @@ pub(crate) fn download(asset_url: &str, dest: &std::path::Path) -> Result<(), St
         .stderr(Stdio::piped());
     services::win::no_window(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| e.to_string())?;
-    child.stdin.take().unwrap().write_all(format!("Authorization: Bearer {token}\n").as_bytes()).map_err(|e| e.to_string())?;
+    let header = token.map(|t| format!("Authorization: Bearer {t}\n")).unwrap_or_default();
+    child.stdin.take().unwrap().write_all(header.as_bytes()).map_err(|e| e.to_string())?;
     let out = child.wait_with_output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(format!("téléchargement impossible : {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(())
+}
+
+/// GET anonyme de l'API (dépôt public) : limité à 60 requêtes par heure et par adresse IP.
+pub(crate) fn public_get(path: &str) -> Result<Value, String> {
+    match request("GET", &format!("https://api.github.com{path}"), Input::None)? {
+        (200, v) => Ok(v),
+        (status, v) => Err(v["message"].as_str().map_or_else(|| format!("GitHub : erreur {status}"), String::from)),
+    }
 }
 
 /// Appel de l'API avec le jeton. 401 : jeton révoqué, on se déconnecte.

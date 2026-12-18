@@ -1,6 +1,7 @@
 {
   "name": "ruche",
   "private": true,
+  "license": "MIT",
   "version": "0.10.0",
   "type": "module",
   "scripts": {

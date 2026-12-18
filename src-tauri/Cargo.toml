@@ -4,6 +4,7 @@ version = "0.10.0"
 description = "Ruche"
 authors = ["noann"]
 edition = "2024"
+license = "MIT"
 
 [lib]
 # Suffixe _lib : évite le conflit de nom entre lib et bin sous Windows

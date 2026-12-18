@@ -80,11 +80,14 @@ Ajouter un module = un dossier dans `src/modules/` et une entrée dans `registry
 ### Publier une version
 
 1. Monter la version dans `package.json`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json`.
-2. `npm run tauri build`.
-3. Signer l'installeur : `npx tauri signer sign -f <clé privée> -p "" <installeur>` (crée le `.sig`).
-4. Tag `vX.Y.Z`, puis joindre l'installeur et son `.sig` à la release GitHub.
+2. Pousser le tag `vX.Y.Z` : [`.github/workflows/release.yml`](.github/workflows/release.yml) compile Ruche, fait signer `ruche.exe` puis l'installeur par SignPath (approbation dans SignPath), ajoute le `.sig` des mises à jour et crée la release en brouillon.
+3. Écrire les notes de la release, puis « Publish release ».
 
-La clé privée de signature reste hors du dépôt : sans elle, plus aucune mise à jour automatique n'est possible.
+La clé privée des mises à jour (`TAURI_SIGNING_PRIVATE_KEY`, secret du dépôt) n'est jamais dans le code : sans elle, plus aucune mise à jour automatique n'est possible.
+
+## Signature du code
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). Voir la [politique de signature](CODE_SIGNING_POLICY.md).
 
 ## Sécurité
 
@@ -93,3 +96,7 @@ La clé privée de signature reste hors du dépôt : sans elle, plus aucune mise
 - Mots de passe, jetons et clés vont dans le **Gestionnaire d'identification Windows**, jamais dans `store.json`, les logs, les sauvegardes ni la synchronisation.
 - Bases distantes en lecture seule par défaut, confirmation avant toute requête destructive.
 - Mises à jour vérifiées par signature avant d'être installées.
+
+## Licence
+
+[MIT](LICENSE)

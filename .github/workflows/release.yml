@@ -1,0 +1,113 @@
+# Release signée : au tag vX.Y.Z, compile ruche.exe, le fait signer par SignPath, construit l'installeur NSIS
+# avec cet exe signé, fait signer l'installeur, ajoute la signature minisign des mises à jour (.sig) et crée
+# une release GitHub en brouillon (notes à écrire, puis « Publish release »).
+#
+# Réglages du dépôt (Settings > Secrets and variables > Actions) :
+# - secret   SIGNPATH_API_TOKEN        jeton d'un utilisateur CI de SignPath (soumission seulement)
+# - variable SIGNPATH_ORGANIZATION_ID  id de l'organisation SignPath
+# - secret   TAURI_SIGNING_PRIVATE_KEY contenu de %USERPROFILE%\.tauri\ruche.key (clé sans mot de passe)
+# Projet SignPath : slug « ruche », politique « release-signing », artefact « exe »
+# (.signpath/artifact-configuration.xml).
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Le tag correspond à la version de Ruche
+        shell: pwsh
+        run: |
+          $v = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          if ("v$v" -ne $env:TAG) { throw "tag $env:TAG différent de la version $v (tauri.conf.json)" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+
+      - run: npm ci
+
+      - name: Compiler ruche.exe
+        run: npx tauri build --no-bundle
+
+      - name: Envoyer ruche.exe
+        id: exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruche-exe
+          path: src-tauri/target/release/ruche.exe
+          if-no-files-found: error
+
+      - name: Signer ruche.exe (SignPath)
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ruche
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.exe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-exe
+
+      - name: Installeur avec ruche.exe signé
+        shell: pwsh
+        run: |
+          Copy-Item signed-exe/ruche.exe src-tauri/target/release/ruche.exe -Force
+          npx tauri bundle --bundles nsis
+
+      - name: Envoyer l'installeur
+        id: setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: ruche-setup
+          path: src-tauri/target/release/bundle/nsis/Ruche_${{ env.VERSION }}_x64-setup.exe
+          if-no-files-found: error
+
+      - name: Signer l'installeur (SignPath)
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ruche
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed-setup
+
+      # Après Authenticode : la signature minisign porte sur le fichier final
+      - name: Signature des mises à jour (.sig)
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: npx tauri signer sign -p "" "signed-setup/Ruche_${VERSION}_x64-setup.exe"
+
+      - name: Release en brouillon
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$TAG" --draft --title "Ruche $VERSION" --notes ""
+          "signed-setup/Ruche_${VERSION}_x64-setup.exe" "signed-setup/Ruche_${VERSION}_x64-setup.exe.sig"
